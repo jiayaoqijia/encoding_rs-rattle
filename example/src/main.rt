@@ -48,7 +48,12 @@ fn main() {
     show("iso-8859-7", b"\xe3\xe5\xe9\xdc");
     show("utf-16le", b"h\x00i\x00=\xd8\x00\xde");
     show("utf-8", b"bad \xff byte");
-    show("shift_jis", b"\x82\xa0");
+    show("shift_jis", b"\x82\xa0\x93\xfa\x96\x7b");
+    show("euc-kr", b"\xc7\xd1\xb1\xdb");
+    show("gb2312", b"\xd6\xd0\xce\xc4");
+    show("big5", b"\xa4\xa4\xa4\xe5");
+    show("iso-2022-jp", b"\x1b$B$\"\x1b(B!");
+    show("x-unknown", b"abc");
 
     let euro = Encoding::for_label(b"windows-1252");
     match euro {

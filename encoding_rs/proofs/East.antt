@@ -1,0 +1,515 @@
+-- Copyright 2026 The encoding_rs-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The goals of the East Asian encodings that the default tactic leaves.
+from RattleGenerated.Prelude use ThisTarget
+mod East ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use None, Some, inl, inr
+from Rattle.encoding_rs.crate.needs use
+    gb_four-loop-i-preserved-goal, first_in-returns-then-index_at-c-goal, first_in-loop-i-preserved-goal, first_in-returns-goal,
+    last_in-returns-then-index_at-c-goal, last_in-loop-i-preserved-goal, last_in-returns-goal, katakana_at-returns-goal,
+    gb_pointer-loop-i-preserved-goal, gb_pointer-returns-goal, encode_east-loop-c-init-goal, encode_east-loop-c-preserved-goal,
+    encode_iso2022-loop-c-init-goal, encode_iso2022-loop-c-preserved-goal, gb_step-returns-then-c-eq0-clause-error-goal, gb_four-returns-then-p-lt39420-goal,
+    euc_kr_at-returns-goal, euc_kr_at-returns-clause-scalar-goal, gb18030_at-returns-goal, gb18030_at-returns-clause-scalar-goal, big5_at-returns-goal, big5_at-returns-clause-scalar-goal, jis0208_at-returns-goal, jis0208_at-returns-clause-scalar-goal, jis0212_at-returns-goal, jis0212_at-returns-clause-scalar-goal
+from Rattle.encoding_rs.crate.proofs.Lemmas use below_at, encode_advance, got, kept_in, or_back, or_front, or_front3, past_end
+from Rattle.encoding_rs.crate.proofs.Tables use
+    range_codes_are, range_pointers_are, range_pointers_below, katakana_are, katakana_length,
+    euc_kr_scalars, euc_kr_length, euc_kr_parts, euc_kr_are_0, euc_kr_length_0, euc_kr_are_1, euc_kr_length_1, euc_kr_are_2, euc_kr_length_2, gb18030_scalars, gb18030_length, gb18030_parts, gb18030_are_0, gb18030_length_0, gb18030_are_1, gb18030_length_1, gb18030_are_2, gb18030_length_2, big5_scalars, big5_length, big5_parts, big5_are_0, big5_length_0, big5_are_1, big5_length_1, big5_are_2, big5_length_2, jis0208_scalars, jis0208_length, jis0208_parts, jis0208_are_0, jis0208_length_0, jis0208_are_1, jis0208_length_1, jis0212_scalars, jis0212_length, jis0212_parts, jis0212_are_0, jis0212_length_0, jis0212_are_1, jis0212_length_1
+from Rattle.core.specs.Text.Utf8 use AreScalars, IsFirst, Takes, encode_all
+from Rattle.core.specs.Lemmas.Text.Utf8 use took_first
+from Rattle.core.specs.Lemmas.Text.Characters use characters_back
+from Rattle.core.specs.Text.Characters use characters_of
+from Rattle.encoding_rs.specs.Data use
+    euc_kr_index, euc_kr_index_0, euc_kr_index_1, euc_kr_index_2, gb18030_index, gb18030_index_0, gb18030_index_1, gb18030_index_2, big5_index, big5_index_0, big5_index_1, big5_index_2, jis0208_index, jis0208_index_0, jis0208_index_1, jis0212_index, jis0212_index_0, jis0212_index_1
+from Rattle.encoding_rs.specs use east_char, encode_iso, encode_with, iso_char, first_at, last_at, table_of, range_pointer_from, gb_pointer, gb_step, within, gb_four, range_from, scalar_or_fffd
+from Rattle.encoding_rs.specs.Data use katakana_index, range_codes, range_pointers
+from native.List use get_elem?, get_or, length
+from native.Bool use eqb, leb, ltb
+from std.Bool use cond, false, true, ◌||◌
+from Prim.Native.Nat use ◌^◌
+from std.List use List, [], ◌++◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Lookups in the tables
+
+pub euc_kr_at-returns {𝓁} : euc_kr_at-returns-goal {𝓁}
+euc_kr_at-returns known =
+    let p = known.args.p in
+    elim known.if-p-lt8000.branch [
+      | inl w0 ↦
+        let at : get_or euc_kr_index p 0 ≡ get_or euc_kr_index_0 p 0 =
+          ap (λ t. get_or t p 0) (euc_kr_parts {𝓁}) ∙
+          or_front3 euc_kr_index_0 euc_kr_index_1 euc_kr_index_2 p (omega (w0.if-p-lt8000.is, euc_kr_length_0 {𝓁})) in
+        w0.value-is ∙ sym (at ∙ got euc_kr_index_0 p 0 w0.element-value.value
+          (subst (λ t. get_elem? t p ≡ Some w0.element-value.value) (euc_kr_are_0 {𝓁}) w0.element-value.is))
+      | inr w0 ↦ w0.value-is ∙
+        elim w0.if-p-lt16000.branch [
+          | inl w1 ↦
+            let at : get_or euc_kr_index p 0 ≡ get_or euc_kr_index_1 (p - 8000) 0 =
+              ap (λ t. get_or t p 0) (euc_kr_parts {𝓁}) ∙
+              or_back _ _ p 8000 (p - 8000) (euc_kr_length_0 {𝓁}) (omega (w0.if-p-lt8000.is, w1.if-p-lt16000.is)) (omega (w0.if-p-lt8000.is, w1.if-p-lt16000.is)) ∙
+              or_front euc_kr_index_1 _ (p - 8000) (omega (w0.if-p-lt8000.is, w1.if-p-lt16000.is, euc_kr_length_1 {𝓁})) in
+            w1.value-is ∙ sym (at ∙ got euc_kr_index_1 (p - 8000) 0 w1.element-value.value
+              (subst (λ t. get_elem? t (p - 8000) ≡ Some w1.element-value.value) (euc_kr_are_1 {𝓁}) w1.element-value.is))
+          | inr w1 ↦ w1.value-is ∙
+            elim w1.if-p-lt23750.branch [
+              | inl w2 ↦
+                let at : get_or euc_kr_index p 0 ≡ get_or euc_kr_index_2 (p - 16000) 0 =
+                  ap (λ t. get_or t p 0) (euc_kr_parts {𝓁}) ∙
+                  or_back _ _ p 8000 (p - 8000) (euc_kr_length_0 {𝓁}) (omega (w0.if-p-lt8000.is, w1.if-p-lt16000.is, w2.if-p-lt23750.is)) (omega (w0.if-p-lt8000.is, w1.if-p-lt16000.is, w2.if-p-lt23750.is)) ∙
+                  or_back _ _ (p - 8000) 8000 (p - 16000) (euc_kr_length_1 {𝓁}) (omega (w0.if-p-lt8000.is, w1.if-p-lt16000.is, w2.if-p-lt23750.is)) (omega (w0.if-p-lt8000.is, w1.if-p-lt16000.is, w2.if-p-lt23750.is)) in
+                w2.value-is ∙ sym (at ∙ got euc_kr_index_2 (p - 16000) 0 w2.element-value.value
+                  (subst (λ t. get_elem? t (p - 16000) ≡ Some w2.element-value.value) (euc_kr_are_2 {𝓁}) w2.element-value.is))
+              | inr w2 ↦ w2.value-is ∙ sym (past_end euc_kr_index p (omega (euc_kr_length {𝓁}, w0.if-p-lt8000.is, w1.if-p-lt16000.is, w2.if-p-lt23750.is)))
+            ]
+        ]
+    ]
+
+pub euc_kr_at-returns-clause-scalar {𝓁} : euc_kr_at-returns-clause-scalar-goal {𝓁}
+euc_kr_at-returns-clause-scalar known =
+    let value = euc_kr_at-returns known in
+    ap scalar_or_fffd value ∙ kept_in euc_kr_index known.args.p (euc_kr_scalars {𝓁}) ∙ sym value
+
+pub gb18030_at-returns {𝓁} : gb18030_at-returns-goal {𝓁}
+gb18030_at-returns known =
+    let p = known.args.p in
+    elim known.if-p-lt8000.branch [
+      | inl w0 ↦
+        let at : get_or gb18030_index p 0 ≡ get_or gb18030_index_0 p 0 =
+          ap (λ t. get_or t p 0) (gb18030_parts {𝓁}) ∙
+          or_front3 gb18030_index_0 gb18030_index_1 gb18030_index_2 p (omega (w0.if-p-lt8000.is, gb18030_length_0 {𝓁})) in
+        w0.value-is ∙ sym (at ∙ got gb18030_index_0 p 0 w0.element-value.value
+          (subst (λ t. get_elem? t p ≡ Some w0.element-value.value) (gb18030_are_0 {𝓁}) w0.element-value.is))
+      | inr w0 ↦ w0.value-is ∙
+        elim w0.if-p-lt16000.branch [
+          | inl w1 ↦
+            let at : get_or gb18030_index p 0 ≡ get_or gb18030_index_1 (p - 8000) 0 =
+              ap (λ t. get_or t p 0) (gb18030_parts {𝓁}) ∙
+              or_back _ _ p 8000 (p - 8000) (gb18030_length_0 {𝓁}) (omega (w0.if-p-lt8000.is, w1.if-p-lt16000.is)) (omega (w0.if-p-lt8000.is, w1.if-p-lt16000.is)) ∙
+              or_front gb18030_index_1 _ (p - 8000) (omega (w0.if-p-lt8000.is, w1.if-p-lt16000.is, gb18030_length_1 {𝓁})) in
+            w1.value-is ∙ sym (at ∙ got gb18030_index_1 (p - 8000) 0 w1.element-value.value
+              (subst (λ t. get_elem? t (p - 8000) ≡ Some w1.element-value.value) (gb18030_are_1 {𝓁}) w1.element-value.is))
+          | inr w1 ↦ w1.value-is ∙
+            elim w1.if-p-lt23940.branch [
+              | inl w2 ↦
+                let at : get_or gb18030_index p 0 ≡ get_or gb18030_index_2 (p - 16000) 0 =
+                  ap (λ t. get_or t p 0) (gb18030_parts {𝓁}) ∙
+                  or_back _ _ p 8000 (p - 8000) (gb18030_length_0 {𝓁}) (omega (w0.if-p-lt8000.is, w1.if-p-lt16000.is, w2.if-p-lt23940.is)) (omega (w0.if-p-lt8000.is, w1.if-p-lt16000.is, w2.if-p-lt23940.is)) ∙
+                  or_back _ _ (p - 8000) 8000 (p - 16000) (gb18030_length_1 {𝓁}) (omega (w0.if-p-lt8000.is, w1.if-p-lt16000.is, w2.if-p-lt23940.is)) (omega (w0.if-p-lt8000.is, w1.if-p-lt16000.is, w2.if-p-lt23940.is)) in
+                w2.value-is ∙ sym (at ∙ got gb18030_index_2 (p - 16000) 0 w2.element-value.value
+                  (subst (λ t. get_elem? t (p - 16000) ≡ Some w2.element-value.value) (gb18030_are_2 {𝓁}) w2.element-value.is))
+              | inr w2 ↦ w2.value-is ∙ sym (past_end gb18030_index p (omega (gb18030_length {𝓁}, w0.if-p-lt8000.is, w1.if-p-lt16000.is, w2.if-p-lt23940.is)))
+            ]
+        ]
+    ]
+
+pub gb18030_at-returns-clause-scalar {𝓁} : gb18030_at-returns-clause-scalar-goal {𝓁}
+gb18030_at-returns-clause-scalar known =
+    let value = gb18030_at-returns known in
+    ap scalar_or_fffd value ∙ kept_in gb18030_index known.args.p (gb18030_scalars {𝓁}) ∙ sym value
+
+pub big5_at-returns {𝓁} : big5_at-returns-goal {𝓁}
+big5_at-returns known =
+    let p = known.args.p in
+    elim known.if-p-lt8000.branch [
+      | inl w0 ↦
+        let at : get_or big5_index p 0 ≡ get_or big5_index_0 p 0 =
+          ap (λ t. get_or t p 0) (big5_parts {𝓁}) ∙
+          or_front3 big5_index_0 big5_index_1 big5_index_2 p (omega (w0.if-p-lt8000.is, big5_length_0 {𝓁})) in
+        w0.value-is ∙ sym (at ∙ got big5_index_0 p 0 w0.element-value.value
+          (subst (λ t. get_elem? t p ≡ Some w0.element-value.value) (big5_are_0 {𝓁}) w0.element-value.is))
+      | inr w0 ↦ w0.value-is ∙
+        elim w0.if-p-lt16000.branch [
+          | inl w1 ↦
+            let at : get_or big5_index p 0 ≡ get_or big5_index_1 (p - 8000) 0 =
+              ap (λ t. get_or t p 0) (big5_parts {𝓁}) ∙
+              or_back _ _ p 8000 (p - 8000) (big5_length_0 {𝓁}) (omega (w0.if-p-lt8000.is, w1.if-p-lt16000.is)) (omega (w0.if-p-lt8000.is, w1.if-p-lt16000.is)) ∙
+              or_front big5_index_1 _ (p - 8000) (omega (w0.if-p-lt8000.is, w1.if-p-lt16000.is, big5_length_1 {𝓁})) in
+            w1.value-is ∙ sym (at ∙ got big5_index_1 (p - 8000) 0 w1.element-value.value
+              (subst (λ t. get_elem? t (p - 8000) ≡ Some w1.element-value.value) (big5_are_1 {𝓁}) w1.element-value.is))
+          | inr w1 ↦ w1.value-is ∙
+            elim w1.if-p-lt19782.branch [
+              | inl w2 ↦
+                let at : get_or big5_index p 0 ≡ get_or big5_index_2 (p - 16000) 0 =
+                  ap (λ t. get_or t p 0) (big5_parts {𝓁}) ∙
+                  or_back _ _ p 8000 (p - 8000) (big5_length_0 {𝓁}) (omega (w0.if-p-lt8000.is, w1.if-p-lt16000.is, w2.if-p-lt19782.is)) (omega (w0.if-p-lt8000.is, w1.if-p-lt16000.is, w2.if-p-lt19782.is)) ∙
+                  or_back _ _ (p - 8000) 8000 (p - 16000) (big5_length_1 {𝓁}) (omega (w0.if-p-lt8000.is, w1.if-p-lt16000.is, w2.if-p-lt19782.is)) (omega (w0.if-p-lt8000.is, w1.if-p-lt16000.is, w2.if-p-lt19782.is)) in
+                w2.value-is ∙ sym (at ∙ got big5_index_2 (p - 16000) 0 w2.element-value.value
+                  (subst (λ t. get_elem? t (p - 16000) ≡ Some w2.element-value.value) (big5_are_2 {𝓁}) w2.element-value.is))
+              | inr w2 ↦ w2.value-is ∙ sym (past_end big5_index p (omega (big5_length {𝓁}, w0.if-p-lt8000.is, w1.if-p-lt16000.is, w2.if-p-lt19782.is)))
+            ]
+        ]
+    ]
+
+pub big5_at-returns-clause-scalar {𝓁} : big5_at-returns-clause-scalar-goal {𝓁}
+big5_at-returns-clause-scalar known =
+    let value = big5_at-returns known in
+    ap scalar_or_fffd value ∙ kept_in big5_index known.args.p (big5_scalars {𝓁}) ∙ sym value
+
+pub jis0208_at-returns {𝓁} : jis0208_at-returns-goal {𝓁}
+jis0208_at-returns known =
+    let p = known.args.p in
+    elim known.if-p-lt8000.branch [
+      | inl w0 ↦
+        let at : get_or jis0208_index p 0 ≡ get_or jis0208_index_0 p 0 =
+          ap (λ t. get_or t p 0) (jis0208_parts {𝓁}) ∙
+          or_front jis0208_index_0 _ p (omega (w0.if-p-lt8000.is, jis0208_length_0 {𝓁})) in
+        w0.value-is ∙ sym (at ∙ got jis0208_index_0 p 0 w0.element-value.value
+          (subst (λ t. get_elem? t p ≡ Some w0.element-value.value) (jis0208_are_0 {𝓁}) w0.element-value.is))
+      | inr w0 ↦ w0.value-is ∙
+        elim w0.if-p-lt11280.branch [
+          | inl w1 ↦
+            let at : get_or jis0208_index p 0 ≡ get_or jis0208_index_1 (p - 8000) 0 =
+              ap (λ t. get_or t p 0) (jis0208_parts {𝓁}) ∙
+              or_back _ _ p 8000 (p - 8000) (jis0208_length_0 {𝓁}) (omega (w0.if-p-lt8000.is, w1.if-p-lt11280.is)) (omega (w0.if-p-lt8000.is, w1.if-p-lt11280.is)) in
+            w1.value-is ∙ sym (at ∙ got jis0208_index_1 (p - 8000) 0 w1.element-value.value
+              (subst (λ t. get_elem? t (p - 8000) ≡ Some w1.element-value.value) (jis0208_are_1 {𝓁}) w1.element-value.is))
+          | inr w1 ↦ w1.value-is ∙ sym (past_end jis0208_index p (omega (jis0208_length {𝓁}, w0.if-p-lt8000.is, w1.if-p-lt11280.is)))
+        ]
+    ]
+
+pub jis0208_at-returns-clause-scalar {𝓁} : jis0208_at-returns-clause-scalar-goal {𝓁}
+jis0208_at-returns-clause-scalar known =
+    let value = jis0208_at-returns known in
+    ap scalar_or_fffd value ∙ kept_in jis0208_index known.args.p (jis0208_scalars {𝓁}) ∙ sym value
+
+pub jis0212_at-returns {𝓁} : jis0212_at-returns-goal {𝓁}
+jis0212_at-returns known =
+    let p = known.args.p in
+    elim known.if-p-lt8000.branch [
+      | inl w0 ↦
+        let at : get_or jis0212_index p 0 ≡ get_or jis0212_index_0 p 0 =
+          ap (λ t. get_or t p 0) (jis0212_parts {𝓁}) ∙
+          or_front jis0212_index_0 _ p (omega (w0.if-p-lt8000.is, jis0212_length_0 {𝓁})) in
+        w0.value-is ∙ sym (at ∙ got jis0212_index_0 p 0 w0.element-value.value
+          (subst (λ t. get_elem? t p ≡ Some w0.element-value.value) (jis0212_are_0 {𝓁}) w0.element-value.is))
+      | inr w0 ↦ w0.value-is ∙
+        elim w0.if-p-lt8836.branch [
+          | inl w1 ↦
+            let at : get_or jis0212_index p 0 ≡ get_or jis0212_index_1 (p - 8000) 0 =
+              ap (λ t. get_or t p 0) (jis0212_parts {𝓁}) ∙
+              or_back _ _ p 8000 (p - 8000) (jis0212_length_0 {𝓁}) (omega (w0.if-p-lt8000.is, w1.if-p-lt8836.is)) (omega (w0.if-p-lt8000.is, w1.if-p-lt8836.is)) in
+            w1.value-is ∙ sym (at ∙ got jis0212_index_1 (p - 8000) 0 w1.element-value.value
+              (subst (λ t. get_elem? t (p - 8000) ≡ Some w1.element-value.value) (jis0212_are_1 {𝓁}) w1.element-value.is))
+          | inr w1 ↦ w1.value-is ∙ sym (past_end jis0212_index p (omega (jis0212_length {𝓁}, w0.if-p-lt8000.is, w1.if-p-lt8836.is)))
+        ]
+    ]
+
+pub jis0212_at-returns-clause-scalar {𝓁} : jis0212_at-returns-clause-scalar-goal {𝓁}
+jis0212_at-returns-clause-scalar known =
+    let value = jis0212_at-returns known in
+    ap scalar_or_fffd value ∙ kept_in jis0212_index known.args.p (jis0212_scalars {𝓁}) ∙ sym value
+
+-- ---- END lookups
+
+-- ---- The ranges of gb18030's four-byte pointers
+
+pub range_on : (i n m p best : ℕ) → n ≡ suc m → get_or range_pointers i 0 ≤ p
+    → range_from i n p best ≡ range_from (suc i) m p (get_or range_codes i 0 + (p - get_or range_pointers i 0))
+unfolding range_from
+range_on i zero m p best e _ = absurd (omega e)
+range_on i (suc k) m p best e le = grind (e, le)
+
+pub range_off : (i n m p best : ℕ) → n ≡ suc m → p < get_or range_pointers i 0 → range_from i n p best ≡ best
+unfolding range_from
+range_off i zero m p best e _ = absurd (omega e)
+range_off i (suc k) m p best e lt = grind (lt)
+
+pub range_end : (i n p best : ℕ) → n ≡ 0 → range_from i n p best ≡ best
+unfolding range_from
+range_end i zero p best _ = refl
+range_end i (suc k) p best e = absurd (omega e)
+
+pub gb_four-loop-i-preserved {𝓁} : gb_four-loop-i-preserved-goal {𝓁}
+gb_four-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let i = known.loop-i.i in
+    let p = known.args.p in
+    let start : get_or range_pointers i 0 ≡ known.element-value.value =
+      got range_pointers i 0 known.element-value.value
+        (subst (λ t. get_elem? t i ≡ Some known.element-value.value) (range_pointers_are {𝓁}) known.element-value.is) in
+    let code : get_or range_codes i 0 ≡ known.element-value-2.value =
+      got range_codes i 0 known.element-value-2.value
+        (subst (λ t. get_elem? t i ≡ Some known.element-value-2.value) (range_codes_are {𝓁}) known.element-value-2.is) in
+    let step : range_from i (206 - i) p known.loop-i.best
+        ≡ range_from (suc i) (205 - i) p (get_or range_codes i 0 + (p - get_or range_pointers i 0)) =
+      range_on i (206 - i) (205 - i) p known.loop-i.best (omega known.loop-i-test.is) (omega (start, known.if-start-p.is)) in
+    let fuel : 206 - known.i.result ≡ 205 - i = omega known.i.is in
+    let next : known.i.result ≡ suc i = omega known.i.is in
+    let value : known.best.result ≡ get_or range_codes i 0 + (p - get_or range_pointers i 0) = omega (known.best.is, start, code) in
+    (omega (inv.0, known.loop-i-test.is, known.i.is), omega (known.best.is, known.ranges-value.value, known.ranges-start.start),
+      inv.2 ∙ step ∙ ap (λ j. range_from j (205 - i) p (get_or range_codes i 0 + (p - get_or range_pointers i 0))) (sym next)
+        ∙ ap (λ f. range_from known.i.result f p (get_or range_codes i 0 + (p - get_or range_pointers i 0))) (sym fuel)
+        ∙ ap (λ b. range_from known.i.result (206 - known.i.result) p b) (sym value))
+
+pub gb_four-returns-then-p-lt39420 {𝓁} : gb_four-returns-then-p-lt39420-goal {𝓁}
+gb_four-returns-then-p-lt39420 known =
+    let inv = known.loop-i.invariant in
+    let i = known.loop-i.i in
+    let p = known.args.p in
+    let best = known.loop-i.best in
+    let ends : range_from i (206 - i) p best ≡ best =
+      elim known.after-loop-i.branch [
+        | inl way ↦
+          let start : get_or range_pointers i 0 ≡ way.element-value.value =
+            got range_pointers i 0 way.element-value.value
+              (subst (λ t. get_elem? t i ≡ Some way.element-value.value) (range_pointers_are {𝓁}) way.element-value.is) in
+          range_off i (206 - i) (205 - i) p best (omega way.loop-i-test.is) (omega (start, way.if-start-p.is))
+        | inr way ↦ range_end i (206 - i) p best (omega (inv.0, way.loop-i-test.is))
+      ] in
+    let found : range_from 0 206 p 0 ≡ best = inv.2 ∙ ends in
+    let spec : gb_four p ≡ scalar_or_fffd (range_from 0 206 p 0) = grind (known.if-p-eq7457.is, known.if-p-lt39420.is) in
+    known.scalar_of.ensures.value ∙ ap scalar_or_fffd (sym found) ∙ sym spec
+
+-- A four-byte sequence whose pointer has no character is an error.
+pub gb_four_none : (s : ℕ × ℕ × ℕ × ℕ) (b : ℕ) → ¬ (s.0 ≡ 0) → ¬ (s.1 ≡ 0) → ¬ (s.2 ≡ 0) → within 0x30 b 0x39 ≡ true
+    → gb_four ((((s.0 - 0x81) * 10 + (s.1 - 0x30)) * 126 + (s.2 - 0x81)) * 10 + (b - 0x30)) ≡ 0 → (gb_step s b).1 ≡ true
+gb_four_none s b n0 n1 n2 digit none =
+    let e0 : eqb s.0 0 ≡ false = grind n0 in
+    let e1 : eqb s.1 0 ≡ false = grind n1 in
+    let e2 : eqb s.2 0 ≡ false = grind n2 in
+    rw (e0, e1, e2, digit, none) refl
+
+pub gb_step-returns-then-c-eq0-clause-error {𝓁} : gb_step-returns-then-c-eq0-clause-error-goal {𝓁}
+gb_step-returns-then-c-eq0-clause-error known =
+    let s = known.args.s in
+    let b = known.args.b in
+    let pe : known.p.result ≡ (((s.0 - 0x81) * 10 + (s.1 - 0x30)) * 126 + (s.2 - 0x81)) * 10 + (b - 0x30) =
+      omega (known.p.is, known.minus.ensures.value, known.minus-then-within.ensures.value,
+        known.minus-then-within-2.ensures.value) in
+    let none : gb_four ((((s.0 - 0x81) * 10 + (s.1 - 0x30)) * 126 + (s.2 - 0x81)) * 10 + (b - 0x30)) ≡ 0 =
+      ap gb_four (sym pe) ∙ sym known.gb_four-c.ensures.value ∙ known.if-c-eq0.is in
+    let digit : within 0x30 b 0x39 ≡ true = sym known.within-2.ensures.value ∙ known.if-within-2.is in
+    sym (gb_four_none s b known.if-s-eq0.is known.if-s-eq0-2.is known.if-s-eq0-3.is digit none)
+
+-- ---- The searches of the encoders
+
+pub first_hit : (t : List ℕ) (c i n m : ℕ) → n ≡ suc m → get_or t i 0 ≡ c → first_at t c i n ≡ Some i
+unfolding first_at
+first_hit t c i zero m e _ = absurd (omega e)
+first_hit t c i (suc k) m e hit = grind (hit)
+
+pub first_miss : (t : List ℕ) (c i n m : ℕ) → n ≡ suc m → ¬ (get_or t i 0 ≡ c) → first_at t c i n ≡ first_at t c (suc i) m
+unfolding first_at
+first_miss t c i zero m e _ = absurd (omega e)
+first_miss t c i (suc k) m e miss =
+    let same : k ≡ m = omega e in
+    grind (miss, same)
+
+pub first_none : (t : List ℕ) (c i n : ℕ) → n ≡ 0 → first_at t c i n ≡ None
+unfolding first_at
+first_none t c i zero _ = refl
+first_none t c i (suc k) e = absurd (omega e)
+
+pub last_hit : (t : List ℕ) (c n m : ℕ) → n ≡ suc m → get_or t m 0 ≡ c → last_at t c n ≡ Some m
+unfolding last_at
+last_hit t c zero m e _ = absurd (omega e)
+last_hit t c (suc k) m e hit =
+    let same : k ≡ m = omega e in
+    grind (hit, same)
+
+pub last_miss : (t : List ℕ) (c n m : ℕ) → n ≡ suc m → ¬ (get_or t m 0 ≡ c) → last_at t c n ≡ last_at t c m
+unfolding last_at
+last_miss t c zero m e _ = absurd (omega e)
+last_miss t c (suc k) m e miss =
+    let same : k ≡ m = omega e in
+    grind (miss, same)
+
+pub last_none : (t : List ℕ) (c n : ℕ) → n ≡ 0 → last_at t c n ≡ None
+unfolding last_at
+last_none t c zero _ = refl
+last_none t c (suc k) e = absurd (omega e)
+
+pub first_in-returns-then-index_at-c {𝓁} : first_in-returns-then-index_at-c-goal {𝓁}
+first_in-returns-then-index_at-c known =
+    let inv = known.loop-i.invariant in
+    let t = table_of known.args.table in
+    let i = known.loop-i.i in
+    let hit : get_or t i 0 ≡ known.args.c = sym known.index_at.ensures.value ∙ known.if-index_at-c.is in
+    sym (inv.3 ∙ first_hit t known.args.c i (known.end.result - i) (known.end.result - i - 1) (omega known.loop-i-test.is) hit)
+
+pub first_in-loop-i-preserved {𝓁} : first_in-loop-i-preserved-goal {𝓁}
+first_in-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let t = table_of known.args.table in
+    let i = known.loop-i.i in
+    let end = known.end.result in
+    let miss : ¬ (get_or t i 0 ≡ known.args.c) = λ h. known.if-index_at-c.is (known.index_at.ensures.value ∙ h) in
+    let next : suc i ≡ known.i.result = omega known.i.is in
+    let fuel : end - i - 1 ≡ end - known.i.result = omega known.i.is in
+    (omega (inv.0, known.i.is), omega (known.i.is, known.loop-i-test.is), inv.2,
+      inv.3 ∙ first_miss t known.args.c i (end - i) (end - i - 1) (omega known.loop-i-test.is) miss
+        ∙ ap (λ j. first_at t known.args.c j (end - i - 1)) next ∙ ap (λ f. first_at t known.args.c known.i.result f) fuel)
+
+pub first_in-returns {𝓁} : first_in-returns-goal {𝓁}
+first_in-returns known =
+    let inv = known.loop-i.invariant in
+    sym (inv.3 ∙ first_none (table_of known.args.table) known.args.c known.loop-i.i (known.end.result - known.loop-i.i)
+      (omega known.loop-i-test.is))
+
+pub last_in-returns-then-index_at-c {𝓁} : last_in-returns-then-index_at-c-goal {𝓁}
+last_in-returns-then-index_at-c known =
+    let inv = known.loop-i.invariant in
+    let t = table_of known.args.table in
+    let hit : get_or t known.i.result 0 ≡ known.args.c = sym known.index_at.ensures.value ∙ known.if-index_at-c.is in
+    sym (inv.1 ∙ last_hit t known.args.c known.loop-i.i known.i.result (omega (known.i.is, known.loop-i-test.is)) hit)
+
+pub last_in-loop-i-preserved {𝓁} : last_in-loop-i-preserved-goal {𝓁}
+last_in-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let t = table_of known.args.table in
+    let miss : ¬ (get_or t known.i.result 0 ≡ known.args.c) = λ h. known.if-index_at-c.is (known.index_at.ensures.value ∙ h) in
+    (omega (inv.0, known.i.is), inv.1 ∙ last_miss t known.args.c known.loop-i.i known.i.result (omega (known.i.is, known.loop-i-test.is)) miss)
+
+pub last_in-returns {𝓁} : last_in-returns-goal {𝓁}
+last_in-returns known =
+    let inv = known.loop-i.invariant in
+    sym (inv.1 ∙ last_none (table_of known.args.table) known.args.c known.loop-i.i (omega known.loop-i-test.is))
+
+pub katakana_at-returns {𝓁} : katakana_at-returns-goal {𝓁}
+katakana_at-returns known =
+    elim known.if-p-lt63.branch [
+      | inl way ↦ way.value-is ∙ sym (got katakana_index known.args.p 0 way.element-value.value
+          (subst (λ t. get_elem? t known.args.p ≡ Some way.element-value.value) (katakana_are {𝓁}) way.element-value.is))
+      | inr way ↦ way.value-is ∙ sym (past_end katakana_index known.args.p (omega (way.if-p-lt63.is, katakana_length {𝓁})))
+    ]
+
+-- ---- The four-byte pointers of gb18030's encoder
+
+pub pointer_on : (i n m c best : ℕ) → n ≡ suc m → get_or range_codes i 0 ≤ c
+    → range_pointer_from i n c best ≡ range_pointer_from (suc i) m c (get_or range_pointers i 0 + (c - get_or range_codes i 0))
+unfolding range_pointer_from
+pointer_on i zero m c best e _ = absurd (omega e)
+pointer_on i (suc k) m c best e le = grind (e, le)
+
+pub pointer_off : (i n m c best : ℕ) → n ≡ suc m → c < get_or range_codes i 0 → range_pointer_from i n c best ≡ best
+unfolding range_pointer_from
+pointer_off i zero m c best e _ = absurd (omega e)
+pointer_off i (suc k) m c best e lt = grind (lt)
+
+pub pointer_end : (i n c best : ℕ) → n ≡ 0 → range_pointer_from i n c best ≡ best
+unfolding range_pointer_from
+pointer_end i zero c best _ = refl
+pointer_end i (suc k) c best e = absurd (omega e)
+
+pub gb_pointer-loop-i-preserved {𝓁} : gb_pointer-loop-i-preserved-goal {𝓁}
+gb_pointer-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let i = known.loop-i.i in
+    let c = known.args.c in
+    let code : get_or range_codes i 0 ≡ known.element-value.value =
+      got range_codes i 0 known.element-value.value
+        (subst (λ t. get_elem? t i ≡ Some known.element-value.value) (range_codes_are {𝓁}) known.element-value.is) in
+    let pointer : get_or range_pointers i 0 ≡ known.element-value-2.value =
+      got range_pointers i 0 known.element-value-2.value
+        (subst (λ t. get_elem? t i ≡ Some known.element-value-2.value) (range_pointers_are {𝓁}) known.element-value-2.is) in
+    let small : known.element-value-2.value < 39420 =
+      below_at 39420 range_pointers i known.element-value-2.value (range_pointers_below {𝓁})
+        (subst (λ t. get_elem? t i ≡ Some known.element-value-2.value) (range_pointers_are {𝓁}) known.element-value-2.is) in
+    let step : range_pointer_from i (206 - i) c known.loop-i.best
+        ≡ range_pointer_from (suc i) (205 - i) c (get_or range_pointers i 0 + (c - get_or range_codes i 0)) =
+      pointer_on i (206 - i) (205 - i) c known.loop-i.best (omega known.loop-i-test.is) (omega (code, known.if-code-c.is)) in
+    let fuel : 206 - known.i.result ≡ 205 - i = omega known.i.is in
+    let next : known.i.result ≡ suc i = omega known.i.is in
+    let value : known.best.result ≡ get_or range_pointers i 0 + (c - get_or range_codes i 0) = omega (known.best.is, code, pointer) in
+    (omega (inv.0, known.loop-i-test.is, known.i.is), omega (known.best.is, small, known.if-c-ge65536.is),
+      inv.2 ∙ step ∙ ap (λ j. range_pointer_from j (205 - i) c (get_or range_pointers i 0 + (c - get_or range_codes i 0))) (sym next)
+        ∙ ap (λ f. range_pointer_from known.i.result f c (get_or range_pointers i 0 + (c - get_or range_codes i 0))) (sym fuel)
+        ∙ ap (λ b. range_pointer_from known.i.result (206 - known.i.result) c b) (sym value))
+
+pub gb_pointer-returns {𝓁} : gb_pointer-returns-goal {𝓁}
+gb_pointer-returns known =
+    let inv = known.loop-i.invariant in
+    let i = known.loop-i.i in
+    let c = known.args.c in
+    let best = known.loop-i.best in
+    let ends : range_pointer_from i (206 - i) c best ≡ best =
+      elim known.after-loop-i.branch [
+        | inl way ↦
+          let code : get_or range_codes i 0 ≡ way.element-value.value =
+            got range_codes i 0 way.element-value.value
+              (subst (λ t. get_elem? t i ≡ Some way.element-value.value) (range_codes_are {𝓁}) way.element-value.is) in
+          pointer_off i (206 - i) (205 - i) c best (omega way.loop-i-test.is) (omega (code, way.if-code-c.is))
+        | inr way ↦ pointer_end i (206 - i) c best (omega (inv.0, way.loop-i-test.is))
+      ] in
+    let found : range_pointer_from 0 206 c 0 ≡ best = inv.2 ∙ ends in
+    let spec : gb_pointer c ≡ range_pointer_from 0 206 c 0 = grind (known.if-c-eq59335.is, known.if-c-ge65536.is) in
+    sym (spec ∙ found)
+
+-- ---- The loops of the East Asian encoders
+
+pub encode_east-loop-c-init {𝓁} : encode_east-loop-c-init-goal {𝓁}
+encode_east-loop-c-init known =
+    let one = east_char known.args.encoding in
+    let good = known.chars.ensures.is_utf8 in
+    let same : characters_of known.args.text.now ≡ good.0 = ap characters_of good.2 ∙ characters_back good.0 good.1 in
+    let empty : known.with_capacity-out.result ≡ [] = known.with_capacity-out.ensures.value in
+    let whole = encode_with one (characters_of known.args.text.now) in
+    let done : (later : List ℕ) × AreScalars later × (known.chars.result ≡ encode_all later)
+        × (whole.0 ≡ known.with_capacity-out.result ++ (encode_with one later).0)
+        × (whole.1 ≡ (false || (encode_with one later).1)) =
+      (good.0, good.1, known.chars.ensures.same ∙ good.2,
+       ap (λ it. (encode_with one it).0) same ∙ ap (λ it. it ++ (encode_with one good.0).0) (sym empty),
+       ap (λ it. (encode_with one it).1) same) in
+    done
+
+pub encode_east-loop-c-preserved {𝓁} : encode_east-loop-c-preserved-goal {𝓁}
+encode_east-loop-c-preserved known =
+    let one = east_char known.args.encoding in
+    let inv = known.loop-c.invariant in
+    let c = known.in-Some.field-0 in
+    let new = known.borrow-next.new in
+    let first : IsFirst known.loop-c.c-iterator c new =
+      subst (λ it. Takes IsFirst known.loop-c.c-iterator it new) known.in-Some.is known.next.ensures.value.lower in
+    let took = took_first inv.0 c new inv.1 (subst (λ it. IsFirst it c new) inv.2 first) in
+    let whole = encode_with one (characters_of known.args.text.now) in
+    let rest = encode_with one took.0 in
+    let step = encode_advance whole (encode_with one inv.0) rest known.loop-c.out known.borrow-east_bytes.new (one c).0
+      known.loop-c.errors known.errors.result (one c).1 inv.3 inv.4 (ap (encode_with one) took.3)
+      known.east_bytes-error.ensures.out (known.errors.is ∙ ap (λ e. known.loop-c.errors || e) known.east_bytes-error.ensures.error) in
+    let done : (later : List ℕ) × AreScalars later × (new ≡ encode_all later)
+        × (whole.0 ≡ known.borrow-east_bytes.new ++ (encode_with one later).0)
+        × (whole.1 ≡ (known.errors.result || (encode_with one later).1)) =
+      (took.0, took.1, took.2, step.0, step.1) in
+    done
+
+pub encode_iso2022-loop-c-init {𝓁} : encode_iso2022-loop-c-init-goal {𝓁}
+encode_iso2022-loop-c-init known =
+    let good = known.chars.ensures.is_utf8 in
+    let same : characters_of known.args.text.now ≡ good.0 = ap characters_of good.2 ∙ characters_back good.0 good.1 in
+    let empty : known.with_capacity-out.result ≡ [] = known.with_capacity-out.ensures.value in
+    let whole = encode_iso 0 (characters_of known.args.text.now) in
+    let done : (later : List ℕ) × AreScalars later × (known.chars.result ≡ encode_all later)
+        × (whole.0 ≡ known.with_capacity-out.result ++ (encode_iso 0 later).0)
+        × (whole.1 ≡ (false || (encode_iso 0 later).1)) =
+      (good.0, good.1, known.chars.ensures.same ∙ good.2,
+       ap (λ it. (encode_iso 0 it).0) same ∙ ap (λ it. it ++ (encode_iso 0 good.0).0) (sym empty),
+       ap (λ it. (encode_iso 0 it).1) same) in
+    done
+
+pub encode_iso2022-loop-c-preserved {𝓁} : encode_iso2022-loop-c-preserved-goal {𝓁}
+encode_iso2022-loop-c-preserved known =
+    let inv = known.loop-c.invariant in
+    let state = known.loop-c.state in
+    let c = known.in-Some.field-0 in
+    let new = known.borrow-next.new in
+    let first : IsFirst known.loop-c.c-iterator c new =
+      subst (λ it. Takes IsFirst known.loop-c.c-iterator it new) known.in-Some.is known.next.ensures.value.lower in
+    let took = took_first inv.0 c new inv.1 (subst (λ it. IsFirst it c new) inv.2 first) in
+    let whole = encode_iso 0 (characters_of known.args.text.now) in
+    let it = iso_char state c in
+    let next = known.iso_bytes-next.result.0 in
+    let moved : next ≡ it.2 = known.iso_bytes-next.ensures.state in
+    let rest = encode_iso it.2 took.0 in
+    let step = encode_advance whole (encode_iso state inv.0) rest known.loop-c.out known.borrow-iso_bytes.new it.0
+      known.loop-c.errors known.errors.result it.1 inv.3 inv.4 (ap (encode_iso state) took.3)
+      known.iso_bytes-next.ensures.out (known.errors.is ∙ ap (λ e. known.loop-c.errors || e) known.iso_bytes-next.ensures.error) in
+    let done : (later : List ℕ) × AreScalars later × (new ≡ encode_all later)
+        × (whole.0 ≡ known.borrow-iso_bytes.new ++ (encode_iso next later).0)
+        × (whole.1 ≡ (known.errors.result || (encode_iso next later).1)) =
+      (took.0, took.1, took.2,
+       step.0 ∙ ap (λ q. known.borrow-iso_bytes.new ++ (encode_iso q took.0).0) (sym moved),
+       step.1 ∙ ap (λ q. known.errors.result || (encode_iso q took.0).1) (sym moved)) in
+    done

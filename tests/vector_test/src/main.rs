@@ -77,7 +77,7 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let (mut decoded, mut encoded, mut labels, mut missing, mut failed) = (0u64, 0u64, 0u64, 0u64, 0u64);
+    let (mut decoded, mut encoded, mut labels, mut failed) = (0u64, 0u64, 0u64, 0u64);
     let mut start = 0;
     while start < data.len() {
         let mut end = start;
@@ -94,15 +94,7 @@ fn main() {
             match Encoding::for_label(&label) {
                 Some(encoding) => same(encoding.name().as_bytes(), &parts[2]),
                 None => {
-                    if parts[2].len() == 1 && parts[2][0] == b'-' {
-                        true
-                    } else if Encoding::for_label(&parts[2]).is_none() {
-                        // A label of one of the East Asian encodings, which this library doesn't have.
-                        missing += 1;
-                        true
-                    } else {
-                        false
-                    }
+                    parts[2].len() == 1 && parts[2][0] == b'-'
                 }
             }
         } else {
@@ -148,7 +140,6 @@ fn main() {
         }
     }
     println!("{} decodings, {} encodings, {} labels", decoded, encoded, labels);
-    println!("{} labels name an East Asian encoding, which this library doesn't have", missing);
     println!("{} differ from the Rust crate", failed);
     if failed > 0 {
         std::process::exit(1);

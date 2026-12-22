@@ -2,7 +2,8 @@
 -- SPDX-License-Identifier: GPL-3.0-only
 
 -- The encodings of the web, as the WHATWG Encoding Standard defines them and the Rust crate encoding_rs 0.8.44
--- implements them: UTF-8, UTF-16LE, UTF-16BE, replacement, x-user-defined and the 28 single-byte encodings.
+-- implements them: UTF-8, UTF-16LE, UTF-16BE, replacement, x-user-defined, the 28 single-byte encodings and the seven
+-- East Asian ones.
 --
 -- A text is a list of bytes, and decoded text a list of characters, each its number. Each decoder is the
 -- standard's algorithm, which reads the bytes from the first on with a little state, written as a function of the
@@ -12,7 +13,9 @@ pub mod Data
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.encoding_rs.specs.Data use
-    REPLACEMENT, UTF_16BE, UTF_16LE, UTF_8, X_USER_DEFINED, encodings, first_single, labels, names, singles
+    BIG5, EUC_JP, EUC_KR, GB18030, ISO_2022_JP, REPLACEMENT, SHIFT_JIS, UTF_16BE, UTF_16LE, UTF_8, X_USER_DEFINED,
+    big5_index, encodings, euc_kr_index, first_single, gb18030_index, jis0208_index, jis0212_index, katakana_index,
+    labels, names, range_codes, range_pointers, singles, singles_end
 from native.Bool use eqb, leb, ltb
 from native.List use drop, get_or, length, take
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
@@ -170,6 +173,176 @@ utf16_from big lead (first ∷ second ∷ rest) =
 abbrev pub decode_utf16 : (big : Bool) → List ℕ → List ℕ × Bool
 decode_utf16 big bytes = utf16_from big None bytes
 
+-- ---- The East Asian encodings, as the standard's decoders. Each keeps four numbers between bytes: for most, the
+-- lead byte, if one came, and 0 else. A byte that the standard puts back into the stream is read again here at once.
+
+abbrev pub start4 : ℕ × ℕ × ℕ × ℕ
+start4 = (0, 0, 0, 0)
+
+abbrev pub within : (low b high : ℕ) → Bool
+within low b high = leb low b && leb b high
+
+-- What a lead byte and the byte after it give, where the index has `c` for them, 0 for none: an ASCII byte after a
+-- lead that gives nothing is read again, and so is itself.
+abbrev pub after_lead : (c b : ℕ) → List ℕ × Bool
+after_lead c b = cond (eqb c 0) (cond (ltb b 0x80) ([ FFFD, b ], true) ([ FFFD ], true)) ([ c ], false)
+
+-- The end of the bytes, for a decoder that keeps only a lead byte.
+abbrev pub lead_end : (s : ℕ × ℕ × ℕ × ℕ) → List ℕ × Bool
+lead_end s = cond (eqb s.0 0) ([], false) ([ FFFD ], true)
+
+-- A byte with no lead before it, in EUC-KR and Big5.
+abbrev pub lead_or_ascii : (b : ℕ) → List ℕ × Bool × (ℕ × ℕ × ℕ × ℕ)
+lead_or_ascii b =
+    cond (ltb b 0x80) ([ b ], false, start4) (cond (within 0x81 b 0xFE) ([], false, (b, 0, 0, 0)) ([ FFFD ], true, start4))
+
+abbrev pub euc_kr_step : (s : ℕ × ℕ × ℕ × ℕ) (b : ℕ) → List ℕ × Bool × (ℕ × ℕ × ℕ × ℕ)
+euc_kr_step s b =
+    cond (eqb s.0 0) (lead_or_ascii b)
+      (let it = after_lead (cond (within 0x41 b 0xFE) (get_or euc_kr_index ((s.0 - 0x81) * 190 + (b - 0x41)) 0) 0) b in
+        (it.0, it.1, start4))
+
+-- gb18030, and GBK, which decodes the same: the first, second and third bytes of a character.
+abbrev pub gb_two : (lead b : ℕ) → List ℕ × Bool
+gb_two lead b =
+    after_lead (cond (within 0x40 b 0x7E || within 0x80 b 0xFE)
+      (get_or gb18030_index ((lead - 0x81) * 190 + (b - cond (ltb b 0x7F) 0x40 0x41)) 0) 0) b
+
+-- A byte that starts nothing, after nothing.
+abbrev pub gb_alone : (b : ℕ) → List ℕ × Bool
+gb_alone b = cond (ltb b 0x80) ([ b ], false) (cond (eqb b 0x80) ([ 0x20AC ], false) ([ FFFD ], true))
+
+-- The character of a four-byte pointer below 39420: the last run of the ranges that starts at or before it.
+unfoldable pub range_from : (i fuel p best : ℕ) → ℕ
+range_from _ zero _ best = best
+range_from i (suc fuel) p best =
+    cond (leb (get_or range_pointers i 0) p)
+      (range_from (suc i) fuel p (get_or range_codes i 0 + (p - get_or range_pointers i 0))) best
+
+-- The character of a four-byte pointer, 0 for none. The ranges give scalar values only, which `scalar_or_fffd`
+-- leaves as they are; it stands here so that the code needs no proof of that for each of the 39,420 pointers.
+abbrev pub gb_four : (p : ℕ) → ℕ
+gb_four p =
+    cond (eqb p 7457) 0xE7C7 (cond (ltb p 39420) (scalar_or_fffd (range_from 0 206 p 0))
+      (cond (within 189000 p 1237575) (p - 189000 + 0x10000) 0))
+
+abbrev pub gb_step : (s : ℕ × ℕ × ℕ × ℕ) (b : ℕ) → List ℕ × Bool × (ℕ × ℕ × ℕ × ℕ)
+gb_step s b =
+    cond (eqb s.0 0)
+      (cond (within 0x81 b 0xFE) ([], false, (b, 0, 0, 0)) (let it = gb_alone b in (it.0, it.1, start4)))
+    (cond (eqb s.1 0)
+      (cond (within 0x30 b 0x39) ([], false, (s.0, b, 0, 0)) (let it = gb_two s.0 b in (it.0, it.1, start4)))
+    (cond (eqb s.2 0)
+      (cond (within 0x81 b 0xFE) ([], false, (s.0, s.1, b, 0))
+        (let it = gb_alone b in (FFFD ∷ s.1 ∷ it.0, true, start4)))
+    (cond (within 0x30 b 0x39)
+      (let c = gb_four ((((s.0 - 0x81) * 10 + (s.1 - 0x30)) * 126 + (s.2 - 0x81)) * 10 + (b - 0x30)) in
+        cond (eqb c 0) ([ FFFD ], true, start4) ([ c ], false, start4))
+      (let it = gb_two s.2 b in (FFFD ∷ s.1 ∷ it.0, true, start4)))))
+
+abbrev pub big5_pair : (lead b : ℕ) → List ℕ × Bool
+big5_pair lead b =
+    cond (within 0x40 b 0x7E || within 0xA1 b 0xFE)
+      (let p = (lead - 0x81) * 157 + (b - cond (ltb b 0x7F) 0x40 0x62) in
+        cond (eqb p 1133) ([ 0xCA, 0x304 ], false) (cond (eqb p 1135) ([ 0xCA, 0x30C ], false)
+        (cond (eqb p 1164) ([ 0xEA, 0x304 ], false) (cond (eqb p 1166) ([ 0xEA, 0x30C ], false)
+          (after_lead (get_or big5_index p 0) b)))))
+      (after_lead 0 b)
+
+abbrev pub big5_step : (s : ℕ × ℕ × ℕ × ℕ) (b : ℕ) → List ℕ × Bool × (ℕ × ℕ × ℕ × ℕ)
+big5_step s b = cond (eqb s.0 0) (lead_or_ascii b) (let it = big5_pair s.0 b in (it.0, it.1, start4))
+
+-- EUC-JP: the lead byte, and 1 after 0x8F, for a character of jis0212.
+abbrev pub euc_jp_step : (s : ℕ × ℕ × ℕ × ℕ) (b : ℕ) → List ℕ × Bool × (ℕ × ℕ × ℕ × ℕ)
+euc_jp_step s b =
+    cond (eqb s.0 0)
+      (cond (ltb b 0x80) ([ b ], false, start4)
+        (cond (eqb b 0x8E || eqb b 0x8F || within 0xA1 b 0xFE) ([], false, (b, 0, 0, 0)) ([ FFFD ], true, start4)))
+    (cond (eqb s.0 0x8E && within 0xA1 b 0xDF) ([ 0xFF61 - 0xA1 + b ], false, start4)
+    (cond (eqb s.0 0x8F && within 0xA1 b 0xFE) ([], false, (b, 1, 0, 0))
+      (let p = (s.0 - 0xA1) * 94 + (b - 0xA1) in
+        let it = after_lead (cond (within 0xA1 s.0 0xFE && within 0xA1 b 0xFE)
+          (cond (eqb s.1 0) (get_or jis0208_index p 0) (get_or jis0212_index p 0)) 0) b in
+        (it.0, it.1, start4))))
+
+abbrev pub sjis_pair : (lead b : ℕ) → List ℕ × Bool
+sjis_pair lead b =
+    cond (within 0x40 b 0x7E || within 0x80 b 0xFC)
+      (let p = (lead - cond (ltb lead 0xA0) 0x81 0xC1) * 188 + (b - cond (ltb b 0x7F) 0x40 0x41) in
+        cond (within 8836 p 10715) ([ 0xE000 - 8836 + p ], false) (after_lead (get_or jis0208_index p 0) b))
+      (after_lead 0 b)
+
+abbrev pub sjis_step : (s : ℕ × ℕ × ℕ × ℕ) (b : ℕ) → List ℕ × Bool × (ℕ × ℕ × ℕ × ℕ)
+sjis_step s b =
+    cond (eqb s.0 0)
+      (cond (leb b 0x80) ([ b ], false, start4) (cond (within 0xA1 b 0xDF) ([ 0xFF61 - 0xA1 + b ], false, start4)
+        (cond (within 0x81 b 0x9F || within 0xE0 b 0xFC) ([], false, (b, 0, 0, 0)) ([ FFFD ], true, start4))))
+      (let it = sjis_pair s.0 b in (it.0, it.1, start4))
+
+-- ISO-2022-JP: the decoder's state (0 ASCII, 1 Roman, 2 katakana, 3 lead byte, 4 trail byte, 5 escape start,
+-- 6 escape), the output state, the lead byte, and the output flag. A step in the first five states, which puts back
+-- no byte.
+abbrev pub iso_plain : (s : ℕ × ℕ × ℕ × ℕ) (b : ℕ) → List ℕ × Bool × (ℕ × ℕ × ℕ × ℕ)
+iso_plain s b =
+    cond (eqb s.0 4)
+      (cond (eqb b 0x1B) ([ FFFD ], true, (5, s.1, s.2, s.3))
+        (cond (within 0x21 b 0x7E)
+          (let c = get_or jis0208_index ((s.2 - 0x21) * 94 + (b - 0x21)) 0 in
+            cond (eqb c 0) ([ FFFD ], true, (3, s.1, s.2, s.3)) ([ c ], false, (3, s.1, s.2, s.3)))
+          ([ FFFD ], true, (3, s.1, s.2, s.3))))
+    (cond (eqb b 0x1B) ([], false, (5, s.1, s.2, s.3))
+    (cond (eqb s.0 0)
+      (cond (ltb b 0x80 && not (eqb b 0x0E || eqb b 0x0F)) ([ b ], false, (0, s.1, s.2, 0)) ([ FFFD ], true, (0, s.1, s.2, 0)))
+    (cond (eqb s.0 1)
+      (cond (eqb b 0x5C) ([ 0xA5 ], false, (1, s.1, s.2, 0)) (cond (eqb b 0x7E) ([ 0x203E ], false, (1, s.1, s.2, 0))
+        (cond (ltb b 0x80 && not (eqb b 0x0E || eqb b 0x0F)) ([ b ], false, (1, s.1, s.2, 0)) ([ FFFD ], true, (1, s.1, s.2, 0)))))
+    (cond (eqb s.0 2)
+      (cond (within 0x21 b 0x5F) ([ 0xFF61 - 0x21 + b ], false, (2, s.1, s.2, 0)) ([ FFFD ], true, (2, s.1, s.2, 0)))
+      (cond (within 0x21 b 0x7E) ([], false, (4, s.1, b, 0)) ([ FFFD ], true, (3, s.1, s.2, 0)))))))
+
+-- The state that an escape sequence names, 7 for none.
+abbrev pub iso_target : (lead b : ℕ) → ℕ
+iso_target lead b =
+    cond (eqb lead 0x28 && eqb b 0x42) 0 (cond (eqb lead 0x28 && eqb b 0x4A) 1 (cond (eqb lead 0x28 && eqb b 0x49) 2
+      (cond (eqb lead 0x24 && (eqb b 0x40 || eqb b 0x42)) 3 7)))
+
+abbrev pub iso_step : (s : ℕ × ℕ × ℕ × ℕ) (b : ℕ) → List ℕ × Bool × (ℕ × ℕ × ℕ × ℕ)
+iso_step s b =
+    cond (eqb s.0 5)
+      (cond (eqb b 0x24 || eqb b 0x28) ([], false, (6, s.1, b, s.3))
+        (let it = iso_plain (s.1, s.1, s.2, 0) b in (FFFD ∷ it.0, true, it.2)))
+    (cond (eqb s.0 6)
+      (cond (ltb (iso_target s.2 b) 7)
+        (cond (eqb s.3 0) ([], false, (iso_target s.2 b, iso_target s.2 b, 0, 1))
+          ([ FFFD ], true, (iso_target s.2 b, iso_target s.2 b, 0, 1)))
+        (let first = iso_plain (s.1, s.1, 0, 0) s.2 in
+          let second = iso_plain first.2 b in (FFFD ∷ (first.0 ++ second.0), true, second.2)))
+      (iso_plain s b))
+
+abbrev pub iso_end : (s : ℕ × ℕ × ℕ × ℕ) → List ℕ × Bool
+iso_end s =
+    cond (eqb s.0 4 || eqb s.0 5) ([ FFFD ], true)
+    (cond (eqb s.0 6)
+      (let first = iso_plain (s.1, s.1, 0, 0) s.2 in
+        (FFFD ∷ (first.0 ++ cond (eqb first.2.0 4) [ FFFD ] []), true))
+      ([], false))
+
+abbrev pub east_step : (encoding : ℕ) (s : ℕ × ℕ × ℕ × ℕ) (b : ℕ) → List ℕ × Bool × (ℕ × ℕ × ℕ × ℕ)
+east_step encoding s b =
+    cond (eqb encoding EUC_KR) (euc_kr_step s b) (cond (eqb encoding BIG5) (big5_step s b)
+    (cond (eqb encoding EUC_JP) (euc_jp_step s b) (cond (eqb encoding SHIFT_JIS) (sjis_step s b)
+    (cond (eqb encoding ISO_2022_JP) (iso_step s b) (gb_step s b)))))
+
+abbrev pub east_end : (encoding : ℕ) (s : ℕ × ℕ × ℕ × ℕ) → List ℕ × Bool
+east_end encoding s = cond (eqb encoding ISO_2022_JP) (iso_end s) (lead_end s)
+
+abbrev pub east_from : (encoding : ℕ) (s : ℕ × ℕ × ℕ × ℕ) → List ℕ → List ℕ × Bool
+east_from encoding s [] = east_end encoding s
+east_from encoding s (b ∷ rest) = let it = east_step encoding s b in then (it.0, it.1) (east_from encoding it.2 rest)
+
+abbrev pub decode_east : (encoding : ℕ) → List ℕ → List ℕ × Bool
+decode_east encoding bytes = east_from encoding start4 bytes
+
 -- ---- Decoding
 
 abbrev pub decode_replacement : List ℕ → List ℕ × Bool
@@ -184,7 +357,8 @@ decode_without_bom encoding bytes =
     (cond (eqb encoding UTF_16BE) (decode_utf16 true bytes)
     (cond (eqb encoding REPLACEMENT) (decode_replacement bytes)
     (cond (eqb encoding X_USER_DEFINED) (decode_user_defined bytes)
-    (cond (ltb encoding encodings) (decode_single encoding bytes) ([], false))))))
+    (cond (ltb encoding singles_end) (decode_single encoding bytes)
+    (cond (ltb encoding encodings) (decode_east encoding bytes) ([], false)))))))
 
 -- The byte order mark that a text starts with: the encoding that it names, and its length; or none.
 abbrev pub bom : List ℕ → Option (ℕ × ℕ)
@@ -241,10 +415,156 @@ abbrev pub encode_with : (one : ℕ → List ℕ × Bool) → List ℕ → List 
 encode_with _ [] = ([], false)
 encode_with one (c ∷ rest) = then (one c) (encode_with one rest)
 
+-- The first pointer from `i` on, of at most `fuel`, whose character is `c`.
+unfoldable pub first_at : (table : List ℕ) (c i fuel : ℕ) → Option ℕ
+first_at _ _ _ zero = None
+first_at table c i (suc fuel) = cond (eqb (get_or table i 0) c) (Some i) (first_at table c (suc i) fuel)
+
+-- The last pointer below `i` whose character is `c`.
+unfoldable pub last_at : (table : List ℕ) (c i : ℕ) → Option ℕ
+last_at _ _ zero = None
+last_at table c (suc i) = cond (eqb (get_or table i 0) c) (Some i) (last_at table c i)
+
+abbrev pub euc_kr_char : (c : ℕ) → List ℕ × Bool
+euc_kr_char c =
+    cond (ltb c 0x80) ([ c ], false)
+      (elim (first_at euc_kr_index c 0 23750) [
+        | None ↦ (reference c, true)
+        | Some p ↦ ([ p / 190 + 0x81, p % 190 + 0x41 ], false)
+      ])
+
+-- The four-byte pointer of a character of gb18030 that has no two bytes.
+unfoldable pub range_pointer_from : (i fuel c best : ℕ) → ℕ
+range_pointer_from _ zero _ best = best
+range_pointer_from i (suc fuel) c best =
+    cond (leb (get_or range_codes i 0) c)
+      (range_pointer_from (suc i) fuel c (get_or range_pointers i 0 + (c - get_or range_codes i 0))) best
+
+abbrev pub gb_pointer : (c : ℕ) → ℕ
+gb_pointer c = cond (eqb c 0xE7C7) 7457 (cond (leb 0x10000 c) (189000 + (c - 0x10000)) (range_pointer_from 0 206 c 0))
+
+-- The two bytes of the standard's table of 18 characters of the private use area that GBK and gb18030 encode apart
+-- from the index, as one number, and 0 for any other character.
+abbrev pub gb_special : (c : ℕ) → ℕ
+gb_special c =
+    cond (eqb c 0xE78D) 0xA6D9
+    (cond (eqb c 0xE78E) 0xA6DA
+    (cond (eqb c 0xE78F) 0xA6DB
+    (cond (eqb c 0xE790) 0xA6DC
+    (cond (eqb c 0xE791) 0xA6DD
+    (cond (eqb c 0xE792) 0xA6DE
+    (cond (eqb c 0xE793) 0xA6DF
+    (cond (eqb c 0xE794) 0xA6EC
+    (cond (eqb c 0xE795) 0xA6ED
+    (cond (eqb c 0xE796) 0xA6F3
+    (cond (eqb c 0xE81E) 0xFE59
+    (cond (eqb c 0xE826) 0xFE61
+    (cond (eqb c 0xE82B) 0xFE66
+    (cond (eqb c 0xE82C) 0xFE67
+    (cond (eqb c 0xE832) 0xFE6D
+    (cond (eqb c 0xE843) 0xFE7E
+    (cond (eqb c 0xE854) 0xFE90
+    (cond (eqb c 0xE864) 0xFEA0 0)))))))))))))))))
+
+-- gb18030 if `extended`, and GBK else.
+abbrev pub gb_char : (extended : Bool) (c : ℕ) → List ℕ × Bool
+gb_char extended c =
+    cond (ltb c 0x80) ([ c ], false) (cond (eqb c 0xE5E5) (reference c, true)
+    (cond (not extended && eqb c 0x20AC) ([ 0x80 ], false)
+    (cond (not (eqb (gb_special c) 0)) ([ gb_special c / 256, gb_special c % 256 ], false)
+      (elim (first_at gb18030_index c 0 23940) [
+        | Some p ↦ ([ p / 190 + 0x81, p % 190 + cond (ltb (p % 190) 0x3F) 0x40 0x41 ], false)
+        | None ↦
+            cond extended
+              ([ gb_pointer c / 12600 + 0x81, gb_pointer c / 1260 % 10 + 0x30, gb_pointer c / 10 % 126 + 0x81,
+                 gb_pointer c % 10 + 0x30 ], false)
+              (reference c, true)
+      ]))))
+
+abbrev pub big5_pointer : (c : ℕ) → Option ℕ
+big5_pointer c =
+    cond (eqb c 0x2550 || eqb c 0x255E || eqb c 0x2561 || eqb c 0x256A || eqb c 0x5341 || eqb c 0x5345)
+      (last_at big5_index c 19782) (first_at big5_index c 5024 14758)
+
+abbrev pub big5_char : (c : ℕ) → List ℕ × Bool
+big5_char c =
+    cond (ltb c 0x80) ([ c ], false)
+      (elim (big5_pointer c) [
+        | None ↦ (reference c, true)
+        | Some p ↦ ([ p / 157 + 0x81, p % 157 + cond (ltb (p % 157) 0x3F) 0x40 0x62 ], false)
+      ])
+
+-- What the Japanese encoders look up for U+2212.
+abbrev pub jis_code : (c : ℕ) → ℕ
+jis_code c = cond (eqb c 0x2212) 0xFF0D c
+
+abbrev pub euc_jp_char : (c : ℕ) → List ℕ × Bool
+euc_jp_char c =
+    cond (ltb c 0x80) ([ c ], false) (cond (eqb c 0xA5) ([ 0x5C ], false) (cond (eqb c 0x203E) ([ 0x7E ], false)
+    (cond (within 0xFF61 c 0xFF9F) ([ 0x8E, c - 0xFF61 + 0xA1 ], false)
+      (elim (first_at jis0208_index (jis_code c) 0 8836) [
+        | None ↦ (reference c, true)
+        | Some p ↦ ([ p / 94 + 0xA1, p % 94 + 0xA1 ], false)
+      ]))))
+
+-- index Shift_JIS pointer: index jis0208 without the pointers from 8272 to 8835.
+abbrev pub sjis_pointer : (c : ℕ) → Option ℕ
+sjis_pointer c = elim (first_at jis0208_index c 0 8272) [ None ↦ first_at jis0208_index c 8836 2444 | Some p ↦ Some p ]
+
+abbrev pub sjis_char : (c : ℕ) → List ℕ × Bool
+sjis_char c =
+    cond (leb c 0x80) ([ c ], false) (cond (eqb c 0xA5) ([ 0x5C ], false) (cond (eqb c 0x203E) ([ 0x7E ], false)
+    (cond (within 0xFF61 c 0xFF9F) ([ c - 0xFF61 + 0xA1 ], false)
+      (elim (sjis_pointer (jis_code c)) [
+        | None ↦ (reference c, true)
+        | Some p ↦
+            ([ p / 188 + cond (ltb (p / 188) 0x1F) 0x81 0xC1, p % 188 + cond (ltb (p % 188) 0x3F) 0x40 0x41 ], false)
+      ]))))
+
+-- The tables that the encoders search: 0 for EUC-KR, 1 for gb18030, 2 for Big5 and 3 for jis0208.
+abbrev pub table_of : (table : ℕ) → List ℕ
+table_of table = cond (eqb table 0) euc_kr_index (cond (eqb table 1) gb18030_index (cond (eqb table 2) big5_index jis0208_index))
+
+abbrev pub east_char : (encoding c : ℕ) → List ℕ × Bool
+east_char encoding c =
+    cond (eqb encoding EUC_KR) (euc_kr_char c) (cond (eqb encoding BIG5) (big5_char c)
+    (cond (eqb encoding EUC_JP) (euc_jp_char c) (cond (eqb encoding SHIFT_JIS) (sjis_char c)
+      (gb_char (eqb encoding GB18030) c))))
+
+-- ISO-2022-JP: the state is 0 for ASCII, 1 for Roman and 2 for jis0208. A character of jis0208, after U+2212 and
+-- the half-width katakana are looked up.
+abbrev pub iso_jis : (state c : ℕ) → List ℕ × Bool × ℕ
+iso_jis state c =
+    elim (first_at jis0208_index c 0 8836) [
+      | None ↦ cond (eqb state 2) (0x1B ∷ 0x28 ∷ 0x42 ∷ reference c, true, 0) (reference c, true, state)
+      | Some p ↦
+          cond (eqb state 2) ([ p / 94 + 0x21, p % 94 + 0x21 ], false, 2)
+            ([ 0x1B, 0x24, 0x42, p / 94 + 0x21, p % 94 + 0x21 ], false, 2)
+    ]
+
+abbrev pub iso_char : (state c : ℕ) → List ℕ × Bool × ℕ
+iso_char state c =
+    cond (ltb state 2 && (eqb c 0x0E || eqb c 0x0F || eqb c 0x1B)) (reference FFFD, true, state)
+    (cond (eqb state 0 && ltb c 0x80) ([ c ], false, 0)
+    (cond (eqb state 1 && ((ltb c 0x80 && not (eqb c 0x5C || eqb c 0x7E)) || eqb c 0xA5 || eqb c 0x203E))
+      ([ cond (eqb c 0xA5) 0x5C (cond (eqb c 0x203E) 0x7E c) ], false, 1)
+    (cond (ltb c 0x80)
+      (cond (eqb c 0x0E || eqb c 0x0F || eqb c 0x1B) (0x1B ∷ 0x28 ∷ 0x42 ∷ reference FFFD, true, 0)
+        ([ 0x1B, 0x28, 0x42, c ], false, 0))
+    (cond (eqb c 0xA5 || eqb c 0x203E) ([ 0x1B, 0x28, 0x4A, cond (eqb c 0xA5) 0x5C 0x7E ], false, 1)
+      (iso_jis state (cond (eqb c 0x2212) 0xFF0D
+        (cond (within 0xFF61 c 0xFF9F) (get_or katakana_index (c - 0xFF61) 0) c)))))))
+
+abbrev pub encode_iso : (state : ℕ) → List ℕ → List ℕ × Bool
+encode_iso state [] = (cond (eqb state 0) [] [ 0x1B, 0x28, 0x42 ], false)
+encode_iso state (c ∷ rest) = let it = iso_char state c in then (it.0, it.1) (encode_iso it.2 rest)
+
 -- The crate's `encode`, of the characters of a text, with the bytes of that text for UTF-8: the bytes, the encoding
 -- that they are in, and whether a character had to be written as a reference.
 abbrev pub encode : (encoding : ℕ) (characters text : List ℕ) → (List ℕ × Bool) × ℕ
 encode encoding characters text =
     cond (eqb (output_encoding encoding) UTF_8) ((text, false), UTF_8)
       (cond (eqb encoding X_USER_DEFINED) (encode_with encode_user_defined_char characters, encoding)
-        (cond (ltb encoding encodings) (encode_with (encode_single_char encoding) characters, encoding) (([], false), encoding)))
+        (cond (ltb encoding singles_end) (encode_with (encode_single_char encoding) characters, encoding)
+        (cond (eqb encoding ISO_2022_JP) (encode_iso 0 characters, encoding)
+        (cond (ltb encoding encodings) (encode_with (east_char encoding) characters, encoding) (([], false), encoding)))))

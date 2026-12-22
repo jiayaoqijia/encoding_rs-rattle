@@ -11,17 +11,30 @@
 //!   L LABEL       NAME                   `for_label`, with `-` for none
 //!
 //! NAME is the name of an encoding, and TEXT the text in UTF-8. The inputs are every byte, every pair of bytes for
-//! UTF-8 and UTF-16, byte order marks, and random ones that lean on the bytes and characters where encodings differ.
+//! UTF-8, UTF-16 and the East Asian encodings, every character of the Basic Multilingual Plane for those, byte order
+//! marks, escapes of ISO-2022-JP, and random ones that lean on the bytes and characters where encodings differ.
 
 use encoding_rs::Encoding;
 use std::io::Write;
 
-const NAMES: [&str; 33] = [
+const NAMES: [&str; 40] = [
     "UTF-8", "UTF-16LE", "UTF-16BE", "replacement", "x-user-defined", "IBM866", "ISO-8859-2", "ISO-8859-3",
     "ISO-8859-4", "ISO-8859-5", "ISO-8859-6", "ISO-8859-7", "ISO-8859-8", "ISO-8859-10", "ISO-8859-13",
     "ISO-8859-14", "ISO-8859-15", "ISO-8859-16", "KOI8-R", "KOI8-U", "macintosh", "windows-874", "windows-1250",
     "windows-1251", "windows-1252", "windows-1253", "windows-1254", "windows-1255", "windows-1256", "windows-1257",
-    "windows-1258", "x-mac-cyrillic", "ISO-8859-8-I",
+    "windows-1258", "x-mac-cyrillic", "ISO-8859-8-I", "GBK", "gb18030", "Big5", "EUC-JP", "ISO-2022-JP", "Shift_JIS",
+    "EUC-KR",
+];
+
+// The encodings with two or more bytes to a character.
+const EAST: [&str; 7] = ["GBK", "gb18030", "Big5", "EUC-JP", "ISO-2022-JP", "Shift_JIS", "EUC-KR"];
+
+// Bytes of the East Asian encodings: escapes of ISO-2022-JP, and the edges of their lead and trail bytes.
+const ESCAPES: [&[u8]; 8] =
+    [b"\x1b$B", b"\x1b(B", b"\x1b(J", b"\x1b(I", b"\x1b$@", b"\x1b", b"\x1b$", b"\x1b("];
+const EAST_EDGES: [u8; 22] = [
+    0x00, 0x0e, 0x0f, 0x21, 0x30, 0x39, 0x40, 0x41, 0x5c, 0x7e, 0x7f, 0x80, 0x81, 0x8e, 0x8f, 0xa0, 0xa1, 0xc6, 0xdf,
+    0xe0, 0xfc, 0xfe,
 ];
 
 struct Random(u64);
@@ -72,6 +85,28 @@ fn random_bytes(random: &mut Random, utf16: bool) -> Vec<u8> {
     bytes
 }
 
+fn random_east(random: &mut Random) -> Vec<u8> {
+    let length = random.below(9) as usize;
+    let mut bytes = Vec::new();
+    for _ in 0..length {
+        match random.below(6) {
+            0 => bytes.extend_from_slice(ESCAPES[random.below(ESCAPES.len() as u64) as usize]),
+            1 => {
+                // Four bytes of gb18030.
+                bytes.push(0x81 + random.below(0x7e) as u8);
+                bytes.push(0x30 + random.below(10) as u8);
+                bytes.push(0x81 + random.below(0x7e) as u8);
+                bytes.push(0x30 + random.below(10) as u8);
+            }
+            2 => bytes.push(0x21 + random.below(0x5e) as u8),
+            3 => bytes.push(0x80 + random.below(0x80) as u8),
+            4 => bytes.push(random.below(256) as u8),
+            _ => bytes.push(EAST_EDGES[random.below(EAST_EDGES.len() as u64) as usize]),
+        }
+    }
+    bytes
+}
+
 fn random_text(random: &mut Random, table: &[char]) -> String {
     let length = random.below(9) as usize;
     let mut text = String::new();
@@ -102,11 +137,28 @@ fn main() {
         let encoding = Encoding::for_label(name.as_bytes()).expect("a name is a label");
         assert_eq!(encoding.name(), name);
         // The characters of the encoding's bytes from 0x80 on.
+        let east = EAST.contains(&name);
         let mut table = Vec::new();
         for b in 0x80..=0xffu8 {
             if let Some(text) = encoding.decode_without_bom_handling_and_without_replacement(&[b]) {
                 table.extend(text.chars());
             }
+            // And of its pairs of bytes, for the East Asian encodings.
+            for t in (if east { 0x21..=0xffu8 } else { 1..=0 }).step_by(3) {
+                if let Some(text) = encoding.decode_without_bom_handling_and_without_replacement(&[b, t]) {
+                    table.extend(text.chars().filter(|c| *c as u32 >= 0x80));
+                }
+            }
+        }
+        if name == "ISO-2022-JP" {
+            for a in (0x21..=0x7eu8).step_by(2) {
+                for b in 0x21..=0x7eu8 {
+                    if let Some(text) = encoding.decode_without_bom_handling_and_without_replacement(&[0x1b, b'$', b'B', a, b]) {
+                        table.extend(text.chars());
+                    }
+                }
+            }
+            table.extend("\u{a5}\u{203e}\u{2212}\u{ff61}\u{ff70}\u{ff9f}\u{0e}\u{0f}\u{1b}\\~".chars());
         }
         let utf16 = name.starts_with("UTF-16");
         let unicode = name.starts_with("UTF-");
@@ -114,7 +166,7 @@ fn main() {
         inputs.push(Vec::new());
         for a in 0..=255u8 {
             inputs.push(vec![a]);
-            if unicode {
+            if unicode || east {
                 for b in 0..=255u8 {
                     inputs.push(vec![a, b]);
                 }
@@ -122,6 +174,11 @@ fn main() {
         }
         for _ in 0..(if unicode { 200_000 } else { 20_000 }) {
             inputs.push(random_bytes(&mut random, utf16));
+        }
+        if east {
+            for _ in 0..200_000 {
+                inputs.push(random_east(&mut random));
+            }
         }
         for bytes in &inputs {
             let (text, used, errors) = encoding.decode(bytes);
@@ -132,13 +189,13 @@ fn main() {
             writeln!(out, "N {} {} {} {}", name, hex(bytes), hex(text.as_bytes()), errors as u8).unwrap();
             lines += 3;
         }
-        for c in (0..0x110000u32).filter_map(char::from_u32).filter(|c| (*c as u32) < 0x3000 || (*c as u32) % 97 == 0) {
+        for c in (0..0x110000u32).filter_map(char::from_u32).filter(|c| (*c as u32) < 0x3000 || (*c as u32) % 97 == 0 || (east && (*c as u32) < 0x10000)) {
             let text = c.to_string();
             let (bytes, used, errors) = encoding.encode(&text);
             writeln!(out, "E {} {} {} {} {}", name, hex(text.as_bytes()), hex(&bytes), used.name(), errors as u8).unwrap();
             lines += 1;
         }
-        for _ in 0..20_000 {
+        for _ in 0..(if east { 100_000 } else { 20_000 }) {
             let text = random_text(&mut random, &table);
             let (bytes, used, errors) = encoding.encode(&text);
             writeln!(out, "E {} {} {} {} {}", name, hex(text.as_bytes()), hex(&bytes), used.name(), errors as u8).unwrap();

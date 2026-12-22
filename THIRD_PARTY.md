@@ -15,7 +15,8 @@ By Henri Sivonen, copyright Mozilla Foundation, under the [Apache-2.0](licenses/
 | `encoding_rs/src/encodings.rt` | The names of the encodings and their constants, from its `src/lib.rs` |
 | `encoding_rs/specs/Lib.antt` | The decoders and encoders that the crate implements, written as a definition from the Encoding Standard |
 
-`tests/oracle` and `bench/rust` depend on the crate, and `cargo` downloads it. `tests/oracle/src/labels.txt` is the
+`tests/oracle` and `bench/rust` depend on the crate, and `cargo` downloads it. `tests/oracle/src/bin/indexes.rs` writes the
+East Asian indexes by decoding each pointer's bytes with the crate. `tests/oracle/src/labels.txt` is the
 list of labels in the crate's `src/lib.rs`.
 
 ## The WHATWG Encoding Standard
@@ -26,7 +27,7 @@ the standard, which are under the BSD 3-Clause license, in
 
 | Files | Have |
 |:--|:--|
-| `encoding_rs/specs/Data.antt` | The 28 tables of single-byte encodings and the labels, as the crate has them |
+| `encoding_rs/specs/Data.antt` | The 28 tables of single-byte encodings, the indexes of the East Asian encodings (EUC-KR, gb18030 with its ranges, Big5, jis0208, jis0212 and the katakana of ISO-2022-JP), and the labels, as the crate has them |
 | `encoding_rs/src/tables.rt` | The same data, packed |
 
 These two files are under the GPL-3.0 and the BSD 3-Clause license, as their SPDX lines say. A program that contains

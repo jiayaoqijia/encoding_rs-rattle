@@ -330,7 +330,7 @@ label_id-returns-then-same known =
     let inv = known.loop-i.invariant in
     let key = known.lowered-key.result in
     let i = known.loop-i.i in
-    let holds : label_holds {𝓁} i ≡ true = every_at (label_holds {𝓁}) 190 i (labels_hold {𝓁}) known.loop-i-test.is in
+    let holds : label_holds {𝓁} i ≡ true = every_at (label_holds {𝓁}) 228 i (labels_hold {𝓁}) known.loop-i-test.is in
     let start : start_of {𝓁} i ≡ known.start.result =
       got (tables-LABEL_STARTS-value {𝓁}) i 0 known.element-value.value known.element-value.is ∙ sym known.start.is in
     let succ : suc i ≡ i + 1 = omega in
@@ -357,7 +357,7 @@ label_id-loop-i-preserved known =
     let inv = known.loop-i.invariant in
     let key = known.lowered-key.result in
     let i = known.loop-i.i in
-    let holds : label_holds {𝓁} i ≡ true = every_at (label_holds {𝓁}) 190 i (labels_hold {𝓁}) known.loop-i-test.is in
+    let holds : label_holds {𝓁} i ≡ true = every_at (label_holds {𝓁}) 228 i (labels_hold {𝓁}) known.loop-i-test.is in
     let start : start_of {𝓁} i ≡ known.start.result =
       got (tables-LABEL_STARTS-value {𝓁}) i 0 known.element-value.value known.element-value.is ∙ sym known.start.is in
     let succ : suc i ≡ i + 1 = omega in
