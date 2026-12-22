@@ -8,7 +8,7 @@ mod East ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from RattleGenerated.Prelude use None, Some, inl, inr
 from Rattle.encoding_rs.crate.needs use
-    gb_four-loop-i-preserved-goal, first_in-returns-then-index_at-c-goal, first_in-loop-i-preserved-goal, first_in-returns-goal,
+    gb_four-loop-i-preserved-goal,
     last_in-returns-then-index_at-c-goal, last_in-loop-i-preserved-goal, last_in-returns-goal, katakana_at-returns-goal,
     gb_pointer-loop-i-preserved-goal, gb_pointer-returns-goal, encode_east-loop-c-init-goal, encode_east-loop-c-preserved-goal,
     encode_iso2022-loop-c-init-goal, encode_iso2022-loop-c-preserved-goal, gb_step-returns-then-c-eq0-clause-error-goal, gb_four-returns-then-p-lt39420-goal,
@@ -321,33 +321,6 @@ pub last_none : (t : List ℕ) (c n : ℕ) → n ≡ 0 → last_at t c n ≡ Non
 unfolding last_at
 last_none t c zero _ = refl
 last_none t c (suc k) e = absurd (omega e)
-
-pub first_in-returns-then-index_at-c {𝓁} : first_in-returns-then-index_at-c-goal {𝓁}
-first_in-returns-then-index_at-c known =
-    let inv = known.loop-i.invariant in
-    let t = table_of known.args.table in
-    let i = known.loop-i.i in
-    let hit : get_or t i 0 ≡ known.args.c = sym known.index_at.ensures.value ∙ known.if-index_at-c.is in
-    sym (inv.3 ∙ first_hit t known.args.c i (known.end.result - i) (known.end.result - i - 1) (omega known.loop-i-test.is) hit)
-
-pub first_in-loop-i-preserved {𝓁} : first_in-loop-i-preserved-goal {𝓁}
-first_in-loop-i-preserved known =
-    let inv = known.loop-i.invariant in
-    let t = table_of known.args.table in
-    let i = known.loop-i.i in
-    let end = known.end.result in
-    let miss : ¬ (get_or t i 0 ≡ known.args.c) = λ h. known.if-index_at-c.is (known.index_at.ensures.value ∙ h) in
-    let next : suc i ≡ known.i.result = omega known.i.is in
-    let fuel : end - i - 1 ≡ end - known.i.result = omega known.i.is in
-    (omega (inv.0, known.i.is), omega (known.i.is, known.loop-i-test.is), inv.2,
-      inv.3 ∙ first_miss t known.args.c i (end - i) (end - i - 1) (omega known.loop-i-test.is) miss
-        ∙ ap (λ j. first_at t known.args.c j (end - i - 1)) next ∙ ap (λ f. first_at t known.args.c known.i.result f) fuel)
-
-pub first_in-returns {𝓁} : first_in-returns-goal {𝓁}
-first_in-returns known =
-    let inv = known.loop-i.invariant in
-    sym (inv.3 ∙ first_none (table_of known.args.table) known.args.c known.loop-i.i (known.end.result - known.loop-i.i)
-      (omega known.loop-i-test.is))
 
 pub last_in-returns-then-index_at-c {𝓁} : last_in-returns-then-index_at-c-goal {𝓁}
 last_in-returns-then-index_at-c known =

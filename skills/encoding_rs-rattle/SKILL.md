@@ -56,8 +56,8 @@ let (text, errors) = encoding_rs::UTF_8.decode_with_bom_removal(bytes);
 - Bad bytes become U+FFFD and set the flag. There are no functions without replacement.
 - `encode` writes UTF-8 for UTF-16LE, UTF-16BE and replacement (see `output_encoding`), and `&#N;` for a character
   that the encoding doesn't have.
-- Encoding into an East Asian encoding searches its index one entry at a time: fine for short texts, slow for long
-  ones. Decoding is fast.
+- Encoding into an East Asian encoding looks the character up in reverse tables of two levels, which the proofs build
+  from the indexes and compare with the code: a lookup is the same as the standard's search.
 - The results are a `String` and a `Vec<u8>`, never a `Cow`. The constants, such as `UTF_8` and `WINDOWS_1252`, are
   values of type `Encoding`, not references.
 

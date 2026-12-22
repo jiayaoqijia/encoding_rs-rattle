@@ -23,12 +23,14 @@ ghost { from native.List use drop, take };
 ghost { from Rattle.core.specs.Text.Str use IsAscii };
 ghost { from Rattle.core.specs.Text.Utf8 use IsUtf8 };
 ghost { from Rattle.encoding_rs.specs.Data use big5_index, euc_kr_index, gb18030_index, jis0208_index, jis0212_index, katakana_index };
+ghost { from Rattle.encoding_rs.specs.Data use rev_euc_kr_blocks, rev_euc_kr_heads, rev_gb18030_blocks, rev_gb18030_heads, rev_big5_blocks, rev_big5_heads, rev_jis0208_blocks, rev_jis0208_heads, rev_sjis_blocks, rev_sjis_heads };
 
 use core::simd::prelude::*;
 use tables::{
     BIG5_INDEX_0, BIG5_INDEX_1, BIG5_INDEX_2, EUC_KR_INDEX_0, EUC_KR_INDEX_1, EUC_KR_INDEX_2, GB18030_INDEX_0,
     GB18030_INDEX_1, GB18030_INDEX_2, JIS0208_INDEX_0, JIS0208_INDEX_1, JIS0212_INDEX_0, JIS0212_INDEX_1, KATAKANA_INDEX,
     LABEL_BYTES, LABEL_ENCODINGS, LABEL_STARTS, RANGE_CODES, RANGE_POINTERS, SINGLES,
+    REV_EUC_KR_HEADS, REV_EUC_KR_0, REV_EUC_KR_1, REV_EUC_KR_2, REV_EUC_KR_3, REV_EUC_KR_4, REV_GB18030_HEADS, REV_GB18030_0, REV_GB18030_1, REV_GB18030_2, REV_GB18030_3, REV_GB18030_4, REV_BIG5_HEADS, REV_BIG5_0, REV_BIG5_1, REV_BIG5_2, REV_BIG5_3, REV_BIG5_4, REV_BIG5_5, REV_BIG5_6, REV_BIG5_7, REV_JIS0208_HEADS, REV_JIS0208_0, REV_JIS0208_1, REV_JIS0208_2, REV_JIS0208_3, REV_SJIS_HEADS, REV_SJIS_0, REV_SJIS_1, REV_SJIS_2, REV_SJIS_3,
 };
 
 /// An encoding. The constants of this crate, such as `UTF_8` and `WINDOWS_1252`, are all of them.
@@ -1048,22 +1050,209 @@ fn index_at(table: u8, p: u32) -> u32
     }
 }
 
-/// The first pointer from `start` on, of at most `fuel`, whose character is `c`.
-fn first_in(table: u8, c: u32, start: u32, fuel: u32) -> Option<u32>
-    requires small { start + fuel ≤ 30000 }
-    ensures value { result ≡ specs.first_at (specs.table_of table) c start fuel }
-    ensures bound { (p : ℕ) → result ≡ Some p → p < start + fuel }
+// ---- BEGIN reverse tables
+/// An entry of the blocks of the reverse table `rev_euc_kr`.
+#[inline(always)]
+fn rev_euc_kr_at(p: u32) -> u32
+    ensures value { result ≡ get_or rev_euc_kr_blocks p 0 }
 {
-    let end = start + fuel;
-    let mut i = start;
-    while i < end {
-        if index_at(table, i) == c {
-            return Some(i);
-        }
-        i += 1;
+    if p < 8192 {
+        REV_EUC_KR_0[p as usize] as u32
+    } else if p < 16384 {
+        REV_EUC_KR_1[(p - 8192) as usize] as u32
+    } else if p < 24576 {
+        REV_EUC_KR_2[(p - 16384) as usize] as u32
+    } else if p < 32768 {
+        REV_EUC_KR_3[(p - 24576) as usize] as u32
+    } else if p < 37120 {
+        REV_EUC_KR_4[(p - 32768) as usize] as u32
+    } else {
+        0
     }
-    None
 }
+
+/// The first pointer from 0 on, of 23750, whose character in `euc_kr_index` is `c`, by the reverse table.
+fn euc_kr_pointer(c: u32) -> Option<u32>
+    ensures value { result ≡ specs.first_at euc_kr_index c 0 23750 }
+    ensures bound { (p : ℕ) → result ≡ Some p → p < 23750 }
+{
+    if c >= 65536 {
+        return None;
+    }
+    let h = REV_EUC_KR_HEADS[(c / 256) as usize] as u32;
+    if h == 0 {
+        return None;
+    }
+    let v = rev_euc_kr_at((h - 1) * 256 + c % 256);
+    if v == 0 {
+        None
+    } else {
+        Some(v - 1)
+    }
+}
+
+/// An entry of the blocks of the reverse table `rev_gb18030`.
+#[inline(always)]
+fn rev_gb18030_at(p: u32) -> u32
+    ensures value { result ≡ get_or rev_gb18030_blocks p 0 }
+{
+    if p < 8192 {
+        REV_GB18030_0[p as usize] as u32
+    } else if p < 16384 {
+        REV_GB18030_1[(p - 8192) as usize] as u32
+    } else if p < 24576 {
+        REV_GB18030_2[(p - 16384) as usize] as u32
+    } else if p < 32768 {
+        REV_GB18030_3[(p - 24576) as usize] as u32
+    } else if p < 33280 {
+        REV_GB18030_4[(p - 32768) as usize] as u32
+    } else {
+        0
+    }
+}
+
+/// The first pointer from 0 on, of 23940, whose character in `gb18030_index` is `c`, by the reverse table.
+fn gb18030_pointer(c: u32) -> Option<u32>
+    ensures value { result ≡ specs.first_at gb18030_index c 0 23940 }
+    ensures bound { (p : ℕ) → result ≡ Some p → p < 23940 }
+{
+    if c >= 65536 {
+        return None;
+    }
+    let h = REV_GB18030_HEADS[(c / 256) as usize] as u32;
+    if h == 0 {
+        return None;
+    }
+    let v = rev_gb18030_at((h - 1) * 256 + c % 256);
+    if v == 0 {
+        None
+    } else {
+        Some(v - 1)
+    }
+}
+
+/// An entry of the blocks of the reverse table `rev_big5`.
+#[inline(always)]
+fn rev_big5_at(p: u32) -> u32
+    ensures value { result ≡ get_or rev_big5_blocks p 0 }
+{
+    if p < 8192 {
+        REV_BIG5_0[p as usize] as u32
+    } else if p < 16384 {
+        REV_BIG5_1[(p - 8192) as usize] as u32
+    } else if p < 24576 {
+        REV_BIG5_2[(p - 16384) as usize] as u32
+    } else if p < 32768 {
+        REV_BIG5_3[(p - 24576) as usize] as u32
+    } else if p < 40960 {
+        REV_BIG5_4[(p - 32768) as usize] as u32
+    } else if p < 49152 {
+        REV_BIG5_5[(p - 40960) as usize] as u32
+    } else if p < 57344 {
+        REV_BIG5_6[(p - 49152) as usize] as u32
+    } else if p < 58368 {
+        REV_BIG5_7[(p - 57344) as usize] as u32
+    } else {
+        0
+    }
+}
+
+/// The first pointer from 5024 on, of 14758, whose character in `big5_index` is `c`, by the reverse table.
+fn big5_pointer(c: u32) -> Option<u32>
+    ensures value { result ≡ specs.first_at big5_index c 5024 14758 }
+    ensures bound { (p : ℕ) → result ≡ Some p → p < 19782 }
+{
+    if c >= 262144 {
+        return None;
+    }
+    let h = REV_BIG5_HEADS[(c / 256) as usize] as u32;
+    if h == 0 {
+        return None;
+    }
+    let v = rev_big5_at((h - 1) * 256 + c % 256);
+    if v == 0 {
+        None
+    } else {
+        Some(v - 1)
+    }
+}
+
+/// An entry of the blocks of the reverse table `rev_jis0208`.
+#[inline(always)]
+fn rev_jis0208_at(p: u32) -> u32
+    ensures value { result ≡ get_or rev_jis0208_blocks p 0 }
+{
+    if p < 8192 {
+        REV_JIS0208_0[p as usize] as u32
+    } else if p < 16384 {
+        REV_JIS0208_1[(p - 8192) as usize] as u32
+    } else if p < 24576 {
+        REV_JIS0208_2[(p - 16384) as usize] as u32
+    } else if p < 25088 {
+        REV_JIS0208_3[(p - 24576) as usize] as u32
+    } else {
+        0
+    }
+}
+
+/// The first pointer from 0 on, of 8836, whose character in `jis0208_index` is `c`, by the reverse table.
+fn jis0208_pointer(c: u32) -> Option<u32>
+    ensures value { result ≡ specs.first_at jis0208_index c 0 8836 }
+    ensures bound { (p : ℕ) → result ≡ Some p → p < 8836 }
+{
+    if c >= 65536 {
+        return None;
+    }
+    let h = REV_JIS0208_HEADS[(c / 256) as usize] as u32;
+    if h == 0 {
+        return None;
+    }
+    let v = rev_jis0208_at((h - 1) * 256 + c % 256);
+    if v == 0 {
+        None
+    } else {
+        Some(v - 1)
+    }
+}
+
+/// An entry of the blocks of the reverse table `rev_sjis`.
+#[inline(always)]
+fn rev_sjis_at(p: u32) -> u32
+    ensures value { result ≡ get_or rev_sjis_blocks p 0 }
+{
+    if p < 8192 {
+        REV_SJIS_0[p as usize] as u32
+    } else if p < 16384 {
+        REV_SJIS_1[(p - 8192) as usize] as u32
+    } else if p < 24576 {
+        REV_SJIS_2[(p - 16384) as usize] as u32
+    } else if p < 25088 {
+        REV_SJIS_3[(p - 24576) as usize] as u32
+    } else {
+        0
+    }
+}
+
+/// The pointer of Shift_JIS: that of jis0208 without the pointers from 8272 to 8835, by the reverse table.
+fn sjis_pointer(c: u32) -> Option<u32>
+    ensures value { result ≡ specs.sjis_pointer c }
+    ensures bound { (p : ℕ) → result ≡ Some p → p < 11280 }
+{
+    if c >= 65536 {
+        return None;
+    }
+    let h = REV_SJIS_HEADS[(c / 256) as usize] as u32;
+    if h == 0 {
+        return None;
+    }
+    let v = rev_sjis_at((h - 1) * 256 + c % 256);
+    if v == 0 {
+        None
+    } else {
+        Some(v - 1)
+    }
+}
+// ---- END reverse tables
 
 /// The last pointer below `end` whose character is `c`.
 fn last_in(table: u8, c: u32, end: u32) -> Option<u32>
@@ -1088,7 +1277,7 @@ fn euc_kr_bytes(c: u32, out: &mut Vec<u8>) -> bool
         out.push(c as u8);
         return false;
     }
-    match first_in(0, c, 0, 23750) {
+    match euc_kr_pointer(c) {
         Some(p) => {
             out.push((p / 190 + 0x81) as u8);
             out.push((p % 190 + 0x41) as u8);
@@ -1179,7 +1368,7 @@ fn gb_bytes(extended: bool, c: u32, out: &mut Vec<u8>) -> bool
         out.push((special % 256) as u8);
         return false;
     }
-    match first_in(1, c, 0, 23940) {
+    match gb18030_pointer(c) {
         Some(p) => {
             out.push((p / 190 + 0x81) as u8);
             let trail = p % 190;
@@ -1213,7 +1402,7 @@ fn big5_bytes(c: u32, out: &mut Vec<u8>) -> bool
     let found = if c == 0x2550 || c == 0x255E || c == 0x2561 || c == 0x256A || c == 0x5341 || c == 0x5345 {
         last_in(2, c, 19782)
     } else {
-        first_in(2, c, 5024, 14758)
+        big5_pointer(c)
     };
     match found {
         Some(p) => {
@@ -1257,7 +1446,7 @@ fn euc_jp_bytes(c: u32, out: &mut Vec<u8>) -> bool
         out.push((c - 0xFF61 + 0xA1) as u8);
         return false;
     }
-    match first_in(3, jis_code(c), 0, 8836) {
+    match jis0208_pointer(jis_code(c)) {
         Some(p) => {
             out.push((p / 94 + 0xA1) as u8);
             out.push((p % 94 + 0xA1) as u8);
@@ -1267,17 +1456,6 @@ fn euc_jp_bytes(c: u32, out: &mut Vec<u8>) -> bool
             push_reference(c, out);
             true
         }
-    }
-}
-
-/// The pointer of Shift_JIS: that of jis0208 without the pointers from 8272 to 8835.
-fn sjis_pointer(c: u32) -> Option<u32>
-    ensures value { result ≡ specs.sjis_pointer c }
-    ensures bound { (p : ℕ) → result ≡ Some p → p < 11280 }
-{
-    match first_in(3, c, 0, 8272) {
-        Some(p) => Some(p),
-        None => first_in(3, c, 8836, 2444),
     }
 }
 
@@ -1354,7 +1532,7 @@ fn iso_jis(state: u8, c: u32, out: &mut Vec<u8>) -> (u8, bool)
     ensures error { result.1 ≡ (specs.iso_jis state c).1 }
     ensures out { out.new ≡ out.old ++ (specs.iso_jis state c).0 }
 {
-    match first_in(3, c, 0, 8836) {
+    match jis0208_pointer(c) {
         Some(p) => {
             if state != 2 {
                 out.push(0x1B);

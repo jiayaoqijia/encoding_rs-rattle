@@ -126,6 +126,34 @@ TABLES = [
 ]
 
 
+# The reverse tables, in two levels: for each character below U+10000, one more than the first pointer of the index
+# that the standard's encoder finds for it, and 0 for none. The searches are over ranges of the index, the first range
+# first. `heads` has, for each block of 256 characters, 0 if no character of it was put, or one more than its number in
+# `blocks`, which has 256 entries for each block.
+# Big5 has characters past U+FFFF, so its keys have 18 bits.
+REVERSE = [
+    ("rev_euc_kr", "REV_EUC_KR", "euc_kr_index", [(0, 23750)], 16),
+    ("rev_gb18030", "REV_GB18030", "gb18030_index", [(0, 23940)], 16),
+    ("rev_big5", "REV_BIG5", "big5_index", [(5024, 14758)], 18),
+    ("rev_jis0208", "REV_JIS0208", "jis0208_index", [(0, 8836)], 16),
+    ("rev_sjis", "REV_SJIS", "jis0208_index", [(0, 8272), (8836, 2444)], 16),
+]
+BLOCK = 256
+PIECE_BLOCKS = 32
+
+
+def reverse_of(index, ranges, width):
+    put = {}
+    for start, fuel in reversed(ranges):
+        for p in range(start + fuel - 1, start - 1, -1):
+            if index[p] < 2 ** width:
+                put[index[p]] = p + 1
+    used = sorted(set(c // BLOCK for c in put))
+    heads = [used.index(b) + 1 if b in used else 0 for b in range(2 ** width // BLOCK)]
+    blocks = [put.get(b * BLOCK + i, 0) for b in used for i in range(BLOCK)]
+    return heads, blocks
+
+
 def bytes_of(text):
     return "[ " + ", ".join(str(ord(it)) for it in text) + " ]"
 
@@ -161,6 +189,15 @@ def make(crate, index_file):
         for i, piece in enumerate(pieces):
             data += f"unfoldable pub {name}_{i} : List ℕ\n{name}_{i} = [\n" + lines([f"0x{v:X}" for v in piece]) + "\n  ]\n"
         data += f"unfoldable pub {name} : List ℕ\n{name} = " + nest([f"{name}_{i}" for i in range(len(pieces))]) + "\n"
+    for name, _, index, ranges, width in REVERSE:
+        heads, blocks = reverse_of(tables[index], ranges, width)
+        pieces = [blocks[k:k + PIECE_BLOCKS * BLOCK] for k in range(0, len(blocks), PIECE_BLOCKS * BLOCK)]
+        data += (f"\n-- The reverse table of `{index}` over " + ", then ".join(f"{f} pointers from {s}" for s, f in ranges)
+                 + f": {len(blocks) // BLOCK} blocks.\n")
+        data += f"unfoldable pub {name}_heads : List ℕ\n{name}_heads = [\n" + lines([str(v) for v in heads]) + "\n  ]\n"
+        for k, piece in enumerate(pieces):
+            data += f"unfoldable pub {name}_{k} : List ℕ\n{name}_{k} = [\n" + lines([str(v) for v in piece]) + "\n  ]\n"
+        data += f"unfoldable pub {name}_blocks : List ℕ\n{name}_blocks = " + nest([f"{name}_{k}" for k in range(len(pieces))]) + "\n"
     code = HEAD.format(c="//")
     code += ("//! The tables, by `tools/generate.py` from the source of the Rust crate encoding_rs 0.8.44. The proof checker\n"
              "//! compares them with the definition.\n\n")
@@ -178,6 +215,15 @@ def make(crate, index_file):
             label = const if len(pieces) == 1 else f"{const}_{i}"
             code += f"/// {what}" + ("" if len(pieces) == 1 else f", from pointer {i * PIECE} on") + ". 0 is none.\n"
             code += f"pub(crate) static {label}: [u32; {len(piece)}] = [\n{lines([f'0x{v:X}' for v in piece])}\n];\n\n"
+    for name, const, index, ranges, width in REVERSE:
+        heads, blocks = reverse_of(tables[index], ranges, width)
+        code += f"/// For each block of 256 characters, 0 or one more than its number in `{const}_k`.\n"
+        code += f"pub(crate) static {const}_HEADS: [u8; {len(heads)}] = [\n{lines([str(v) for v in heads])}\n];\n\n"
+        for k in range(0, len(blocks), PIECE_BLOCKS * BLOCK):
+            piece = blocks[k:k + PIECE_BLOCKS * BLOCK]
+            code += (f"/// One more than the first pointer of `{index}` for each character of blocks {k // BLOCK} on, "
+                     "and 0 for none.\n")
+            code += f"pub(crate) static {const}_{k // (PIECE_BLOCKS * BLOCK)}: [u16; {len(piece)}] = [\n{lines([str(v) for v in piece])}\n];\n\n"
     code += "/// The labels, one after the other, in ASCII and in lower case.\n"
     code += f"pub(crate) static LABEL_BYTES: [u8; {len(flat)}] = [\n{lines([str(it) for it in flat])}\n];\n\n"
     code += "/// Where each label starts in `LABEL_BYTES`, and then where the last ends.\n"
