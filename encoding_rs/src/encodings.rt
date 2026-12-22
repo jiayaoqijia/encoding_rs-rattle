@@ -1,0 +1,147 @@
+// Copyright 2026 The encoding_rs-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The encodings, by `tools/generate.py` from the source of the Rust crate encoding_rs 0.8.44.
+
+use super::Encoding;
+
+/// The encoding UTF-8.
+pub const UTF_8: Encoding = Encoding { id: 0 };
+
+/// The encoding UTF-16LE.
+pub const UTF_16LE: Encoding = Encoding { id: 1 };
+
+/// The encoding UTF-16BE.
+pub const UTF_16BE: Encoding = Encoding { id: 2 };
+
+/// The encoding replacement.
+pub const REPLACEMENT: Encoding = Encoding { id: 3 };
+
+/// The encoding x-user-defined.
+pub const X_USER_DEFINED: Encoding = Encoding { id: 4 };
+
+/// The encoding IBM866.
+pub const IBM866: Encoding = Encoding { id: 5 };
+
+/// The encoding ISO-8859-2.
+pub const ISO_8859_2: Encoding = Encoding { id: 6 };
+
+/// The encoding ISO-8859-3.
+pub const ISO_8859_3: Encoding = Encoding { id: 7 };
+
+/// The encoding ISO-8859-4.
+pub const ISO_8859_4: Encoding = Encoding { id: 8 };
+
+/// The encoding ISO-8859-5.
+pub const ISO_8859_5: Encoding = Encoding { id: 9 };
+
+/// The encoding ISO-8859-6.
+pub const ISO_8859_6: Encoding = Encoding { id: 10 };
+
+/// The encoding ISO-8859-7.
+pub const ISO_8859_7: Encoding = Encoding { id: 11 };
+
+/// The encoding ISO-8859-8.
+pub const ISO_8859_8: Encoding = Encoding { id: 12 };
+
+/// The encoding ISO-8859-10.
+pub const ISO_8859_10: Encoding = Encoding { id: 13 };
+
+/// The encoding ISO-8859-13.
+pub const ISO_8859_13: Encoding = Encoding { id: 14 };
+
+/// The encoding ISO-8859-14.
+pub const ISO_8859_14: Encoding = Encoding { id: 15 };
+
+/// The encoding ISO-8859-15.
+pub const ISO_8859_15: Encoding = Encoding { id: 16 };
+
+/// The encoding ISO-8859-16.
+pub const ISO_8859_16: Encoding = Encoding { id: 17 };
+
+/// The encoding KOI8-R.
+pub const KOI8_R: Encoding = Encoding { id: 18 };
+
+/// The encoding KOI8-U.
+pub const KOI8_U: Encoding = Encoding { id: 19 };
+
+/// The encoding macintosh.
+pub const MACINTOSH: Encoding = Encoding { id: 20 };
+
+/// The encoding windows-874.
+pub const WINDOWS_874: Encoding = Encoding { id: 21 };
+
+/// The encoding windows-1250.
+pub const WINDOWS_1250: Encoding = Encoding { id: 22 };
+
+/// The encoding windows-1251.
+pub const WINDOWS_1251: Encoding = Encoding { id: 23 };
+
+/// The encoding windows-1252.
+pub const WINDOWS_1252: Encoding = Encoding { id: 24 };
+
+/// The encoding windows-1253.
+pub const WINDOWS_1253: Encoding = Encoding { id: 25 };
+
+/// The encoding windows-1254.
+pub const WINDOWS_1254: Encoding = Encoding { id: 26 };
+
+/// The encoding windows-1255.
+pub const WINDOWS_1255: Encoding = Encoding { id: 27 };
+
+/// The encoding windows-1256.
+pub const WINDOWS_1256: Encoding = Encoding { id: 28 };
+
+/// The encoding windows-1257.
+pub const WINDOWS_1257: Encoding = Encoding { id: 29 };
+
+/// The encoding windows-1258.
+pub const WINDOWS_1258: Encoding = Encoding { id: 30 };
+
+/// The encoding x-mac-cyrillic.
+pub const X_MAC_CYRILLIC: Encoding = Encoding { id: 31 };
+
+/// The encoding ISO-8859-8-I.
+pub const ISO_8859_8_I: Encoding = Encoding { id: 32 };
+
+/// The name of an encoding.
+pub(crate) fn name_of(id: u8) -> &'static str
+    ensures { result.now ≡ specs.name id }
+{
+    match id {
+        0 => "UTF-8",
+        1 => "UTF-16LE",
+        2 => "UTF-16BE",
+        3 => "replacement",
+        4 => "x-user-defined",
+        5 => "IBM866",
+        6 => "ISO-8859-2",
+        7 => "ISO-8859-3",
+        8 => "ISO-8859-4",
+        9 => "ISO-8859-5",
+        10 => "ISO-8859-6",
+        11 => "ISO-8859-7",
+        12 => "ISO-8859-8",
+        13 => "ISO-8859-10",
+        14 => "ISO-8859-13",
+        15 => "ISO-8859-14",
+        16 => "ISO-8859-15",
+        17 => "ISO-8859-16",
+        18 => "KOI8-R",
+        19 => "KOI8-U",
+        20 => "macintosh",
+        21 => "windows-874",
+        22 => "windows-1250",
+        23 => "windows-1251",
+        24 => "windows-1252",
+        25 => "windows-1253",
+        26 => "windows-1254",
+        27 => "windows-1255",
+        28 => "windows-1256",
+        29 => "windows-1257",
+        30 => "windows-1258",
+        31 => "x-mac-cyrillic",
+        32 => "ISO-8859-8-I",
+        _ => "",
+    }
+}

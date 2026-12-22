@@ -1,0 +1,6 @@
+-- Copyright 2026 The encoding_rs-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The example uses the definitions of the library, which it brings in here.
+
+pub from Rattle.encoding_rs.specs use decode_without_bom, for_label

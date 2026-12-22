@@ -1,0 +1,17 @@
+-- Copyright 2026 The encoding_rs-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The answers to the goals that the default tactic leaves.
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Lemmas
+pub mod Tables
+pub mod Answers
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.encoding_rs.crate.proofs.Lemmas use encode_all-append, encode_all-cons, encode_all-one, user_defined-errors
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, encode_all-append, encode_all-one, encode_all-cons, user_defined-errors)

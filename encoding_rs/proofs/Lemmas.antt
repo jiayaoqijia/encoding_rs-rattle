@@ -1,0 +1,200 @@
+-- Copyright 2026 The encoding_rs-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Facts about UTF-8 and lists that the proofs of the decoders use.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use None, Option, Some
+from Rattle.core.specs.Text.Utf8 use IsScalar, encode, encode_all
+from Rattle.encoding_rs.specs use same_bytes, bom, high_char, search_from, utf16_from, decode_user_defined, is_space, leading, scalar_or_fffd, trailing_at
+from native.List use drop, get_elem?, get_or, length
+from std.Logic use inl, inr, ◌⊎◌
+from native.Bool use leb, ltb
+from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub encode_all-append : (xs ys : List ℕ) → encode_all (xs ++ ys) ≡ encode_all xs ++ encode_all ys
+encode_all-append [] ys = refl
+encode_all-append (x ∷ xs) ys = rw (encode_all-append xs ys, append_assoc) refl
+
+pub encode_all-one : (c : ℕ) → encode_all (c ∷ []) ≡ encode c
+encode_all-one c = append-nil (encode c)
+
+pub encode_all-cons : (c : ℕ) (rest : List ℕ) → encode_all (c ∷ rest) ≡ encode c ++ encode_all rest
+encode_all-cons c rest = refl
+
+-- An element that `get_elem?` finds is the one that `get_or` gives.
+pub got : (l : List ℕ) (n d v : ℕ) → get_elem? l n ≡ Some v → get_or l n d ≡ v
+got [] _ _ _ found = absurd (cc found)
+got (x ∷ _) zero _ _ found = cc found
+got (_ ∷ xs) (suc n) d v found = got xs n d v found
+
+pub scalar_keeps : (c : ℕ) → IsScalar c → scalar_or_fffd c ≡ c
+scalar_keeps c (inl below) = grind
+scalar_keeps c (inr (above, under)) = grind
+
+-- A number is a scalar value, or else is turned into U+FFFD.
+pub scalar_or : (c : ℕ) → IsScalar c ⊎ (scalar_or_fffd c ≡ 0xFFFD)
+scalar_or c =
+    let low : (c < 0xD800) ⊎ (0xD800 ≤ c) = omega in
+    elim low [
+      | inl below ↦ inl (inl below)
+      | inr above ↦
+          let high : (0xE000 ≤ c × c < 0x110000) ⊎ ((c < 0xE000) ⊎ (0x110000 ≤ c)) = omega in
+          elim high [
+            | inl inside ↦ inl (inr inside)
+            | inr (inl gap) ↦ inr grind
+            | inr (inr beyond) ↦ inr grind
+          ]
+    ]
+
+-- One step of a loop that decodes: what is written grows by what the next part of the input gives.
+pub advance : (whole left rest : List ℕ × Bool) (out out' cs : List ℕ) (errors errors' e : Bool)
+    → encode_all whole.0 ≡ out ++ encode_all left.0
+    → whole.1 ≡ (errors || left.1)
+    → left ≡ (cs ++ rest.0, e || rest.1)
+    → out' ≡ out ++ encode_all cs
+    → errors' ≡ (errors || e)
+    → (encode_all whole.0 ≡ out' ++ encode_all rest.0) × (whole.1 ≡ (errors' || rest.1))
+advance whole left rest out out' cs errors errors' e text flag step wrote erred =
+    let text' : encode_all left.0 ≡ encode_all cs ++ encode_all rest.0 =
+      ap (λ it. encode_all it.0) step ∙ encode_all-append cs rest.0 in
+    let flag' : left.1 ≡ (e || rest.1) = ap (λ it. it.1) step in
+    (text ∙ ap (λ it. out ++ it) text' ∙ sym (append_assoc out (encode_all cs) (encode_all rest.0))
+       ∙ ap (λ it. it ++ encode_all rest.0) (sym wrote),
+     grind (flag, flag', erred))
+
+-- Whether no number of a list is a surrogate, or past U+FFFF.
+unfoldable pub no_surrogates : List ℕ → Bool
+no_surrogates [] = true
+no_surrogates (x ∷ xs) = not (leb 0xD800 x && leb x 0xDFFF) && ltb x 0x10000 && no_surrogates xs
+
+pub kept_at : (xs : List ℕ) (i : ℕ) → no_surrogates xs ≡ true → scalar_or_fffd (get_or xs i 0) ≡ get_or xs i 0
+unfolding no_surrogates
+kept_at [] _ _ = refl
+kept_at (x ∷ _) zero checked = grind
+kept_at (x ∷ xs) (suc i) checked = kept_at xs i grind
+
+pub user_defined-errors : (bytes : List ℕ) → (decode_user_defined bytes).1 ≡ false
+user_defined-errors [] = refl
+user_defined-errors (_ ∷ rest) = grind (user_defined-errors rest)
+
+pub leading_step : (b : ℕ) (rest : List ℕ) → is_space b ≡ true → leading (b ∷ rest) ≡ suc (leading rest)
+leading_step b rest space = grind
+
+pub leading_stop : (b : ℕ) (rest : List ℕ) → is_space b ≡ false → leading (b ∷ rest) ≡ 0
+leading_stop b rest space = grind
+
+pub trailing_step : (xs : List ℕ) (m : ℕ) → is_space (get_or xs m 0) ≡ true → trailing_at xs (suc m) ≡ suc (trailing_at xs m)
+trailing_step xs m space = grind
+
+pub trailing_stop : (xs : List ℕ) (m : ℕ) → is_space (get_or xs m 0) ≡ false → trailing_at xs (suc m) ≡ 0
+trailing_stop xs m space = grind
+
+-- The end of a loop that decodes: what is written, and what the end gives, is what the whole input gives.
+pub ends : (whole left : List ℕ × Bool) (out out' cs : List ℕ) (errors errors' e : Bool)
+    → encode_all whole.0 ≡ out ++ encode_all left.0
+    → whole.1 ≡ (errors || left.1)
+    → left ≡ (cs, e)
+    → out' ≡ out ++ encode_all cs
+    → errors' ≡ (errors || e)
+    → (out' ≡ encode_all whole.0) × (errors' ≡ whole.1)
+ends whole left out out' cs errors errors' e text flag step wrote erred =
+    (wrote ∙ sym (text ∙ ap (λ it. out ++ encode_all it.0) step),
+     erred ∙ sym (flag ∙ ap (λ it. errors || it.1) step))
+
+pub drop_all : {A : Type 0} (xs : List A) (i : ℕ) → length xs ≤ i → drop i xs ≡ []
+drop_all [] zero _ = refl
+drop_all [] (suc _) _ = refl
+drop_all (_ ∷ _) zero short = absurd (omega short)
+drop_all (_ ∷ xs) (suc i) short = drop_all xs i (omega short)
+
+pub drop_last : (xs : List ℕ) (i : ℕ) → suc i ≡ length xs → drop i xs ≡ get_or xs i 0 ∷ []
+drop_last [] _ long = absurd (omega long)
+drop_last (x ∷ xs) zero long = ap (λ it. x ∷ it) (drop_all xs 0 (omega long))
+drop_last (_ ∷ xs) (suc i) long = drop_last xs i (omega long)
+
+pub utf16_one : (big : Bool) (lead : Option ℕ) (x : ℕ) → utf16_from big lead (x ∷ []) ≡ (0xFFFD ∷ [], true)
+utf16_one big None x = refl
+utf16_one big (Some _) x = refl
+
+pub utf16_pending : (big : Bool) (s : ℕ) (bytes : List ℕ) (i : ℕ) → i ≤ length bytes → length bytes ≤ i + 1
+    → utf16_from big (Some s) (drop i bytes) ≡ (0xFFFD ∷ [], true)
+utf16_pending big s bytes i low high =
+    let cases : (i < length bytes) ⊎ (length bytes ≤ i) = omega in
+    elim cases [
+      | inl short ↦ ap (utf16_from big (Some s)) (drop_last bytes i (omega (short, high))) ∙ utf16_one big (Some s) (get_or bytes i 0)
+      | inr long ↦ ap (utf16_from big (Some s)) (drop_all bytes i long)
+    ]
+
+pub utf16_odd : (big : Bool) (bytes : List ℕ) (i : ℕ) → i < length bytes → length bytes ≤ i + 1
+    → utf16_from big None (drop i bytes) ≡ (0xFFFD ∷ [], true)
+utf16_odd big bytes i short high =
+    ap (utf16_from big None) (drop_last bytes i (omega (short, high))) ∙ utf16_one big None (get_or bytes i 0)
+
+pub utf16_done : (big : Bool) (bytes : List ℕ) (i : ℕ) → length bytes ≤ i → utf16_from big None (drop i bytes) ≡ ([], false)
+utf16_done big bytes i long = ap (utf16_from big None) (drop_all bytes i long)
+
+pub past_end : (xs : List ℕ) (i : ℕ) → length xs ≤ i → get_or xs i 0 ≡ 0
+past_end [] zero _ = refl
+past_end [] (suc _) _ = refl
+past_end (_ ∷ _) zero short = absurd (omega short)
+past_end (_ ∷ xs) (suc i) short = past_end xs i (omega short)
+
+pub search_on : (encoding c i : ℕ) (fuel : ℕ) → (high_char encoding (0x80 + i) ≡ c → ⊥)
+    → search_from encoding c i (suc fuel) ≡ search_from encoding c (suc i) fuel
+search_on encoding c i fuel other = grind
+
+pub search_hit : (encoding c i : ℕ) (fuel : ℕ) → high_char encoding (0x80 + i) ≡ c
+    → search_from encoding c i (suc fuel) ≡ Some i
+search_hit encoding c i fuel found = grind
+
+pub bom_fits : (bytes : List ℕ) (found : ℕ × ℕ) → bom bytes ≡ Some found → found.1 ≤ length bytes
+bom_fits bytes found same = grind (same, past_end bytes 2, past_end bytes 1)
+
+-- One step of a loop that encodes.
+pub encode_advance : (whole left rest : List ℕ × Bool) (out out' bs : List ℕ) (errors errors' e : Bool)
+    → whole.0 ≡ out ++ left.0
+    → whole.1 ≡ (errors || left.1)
+    → left ≡ (bs ++ rest.0, e || rest.1)
+    → out' ≡ out ++ bs
+    → errors' ≡ (errors || e)
+    → (whole.0 ≡ out' ++ rest.0) × (whole.1 ≡ (errors' || rest.1))
+encode_advance whole left rest out out' bs errors errors' e text flag step wrote erred =
+    (text ∙ ap (λ it. out ++ it.0) step ∙ sym (append_assoc out bs rest.0) ∙ ap (λ it. it ++ rest.0) (sym wrote),
+     grind (flag, ap (λ it. it.1) step, erred))
+
+pub same_length : (xs ys : List ℕ) → (length xs ≡ length ys → ⊥) → same_bytes xs ys ≡ false
+same_length [] [] differ = absurd (differ refl)
+same_length [] (_ ∷ _) _ = refl
+same_length (_ ∷ _) [] _ = refl
+same_length (_ ∷ xs) (_ ∷ ys) differ = grind (same_length xs ys (λ e. differ (ap suc e)))
+
+pub same_is : (xs ys : List ℕ) → same_bytes xs ys ≡ true → xs ≡ ys
+same_is [] [] _ = refl
+same_is [] (_ ∷ _) wrong = absurd (cc wrong)
+same_is (_ ∷ _) [] wrong = absurd (cc wrong)
+same_is (x ∷ xs) (y ∷ ys) equal =
+    let heads : x ≡ y = grind (equal) in
+    let tails : xs ≡ ys = same_is xs ys (grind (equal)) in
+    rw (heads, tails) refl
+
+pub trailing_under : (xs : List ℕ) (n : ℕ) → trailing_at xs n ≤ n
+trailing_under _ zero = omega
+trailing_under xs (suc n) = grind (trailing_under xs n)
+
+-- A test that holds for each number below a bound.
+unfoldable pub every : (ℕ → Bool) → ℕ → Bool
+every _ zero = true
+every p (suc n) = p n && every p n
+
+pub every_at : (p : ℕ → Bool) (n i : ℕ) → every p n ≡ true → i < n → p i ≡ true
+unfolding every
+every_at p zero i _ under = absurd (omega under)
+every_at p (suc n) i all under =
+    let cases : (i ≡ n) ⊎ (i < n) = omega in
+    elim cases [
+      | inl same ↦ rw same (grind (all))
+      | inr below ↦ every_at p n i (grind (all)) below
+    ]

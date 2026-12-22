@@ -1,0 +1,546 @@
+// Copyright 2026 The encoding_rs-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The text encodings of the web, as the WHATWG Encoding Standard defines them and the Rust crate encoding_rs
+//! implements them for Firefox: UTF-8, UTF-16LE, UTF-16BE, the 28 single-byte encodings such as windows-1252,
+//! x-user-defined and replacement. The seven East Asian encodings are not here.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod encodings;
+mod tables;
+
+pub use encodings::*;
+
+ghost { from Rattle.core.specs.Text.Characters use characters_of };
+ghost { from Rattle.core.specs.Text.Utf8 use encode_all };
+ghost { from native.List use get_or };
+ghost { from std.List use map };
+ghost { from native.List use length };
+
+use tables::{LABEL_BYTES, LABEL_ENCODINGS, LABEL_STARTS, SINGLES};
+
+/// An encoding. The constants of this crate, such as `UTF_8` and `WINDOWS_1252`, are all of them.
+#[derive(Clone, Copy)]
+pub struct Encoding {
+    id: u8,
+}
+
+// ---- Single-byte encodings, and x-user-defined
+
+/// The character of a byte from 0x80 on in a single-byte encoding, or 0 if it has none.
+#[inline(always)]
+fn high_char(encoding: u8, b: u8) -> u16
+    requires single { 5 ≤ encoding × encoding < 33 }
+    requires high { 0x80 ≤ b }
+    ensures { result ≡ specs.high_char encoding b }
+{
+    SINGLES[(encoding as usize - 5) * 128 + (b as usize - 0x80)]
+}
+
+/// A character of 16 bits that the tables have, as a `char`.
+#[inline(always)]
+fn char_of(code: u32) -> char
+    ensures { result ≡ specs.scalar_or_fffd code }
+{
+    match char::from_u32(code) {
+        Some(c) => c,
+        None => '\u{FFFD}',
+    }
+}
+
+fn decode_single(encoding: u8, bytes: &[u8]) -> (String, bool)
+    requires single { 5 ≤ encoding × encoding < 33 }
+    ensures text { result.0 ≡ encode_all (specs.decode_single encoding bytes.now).0 }
+    ensures errors { result.1 ≡ (specs.decode_single encoding bytes.now).1 }
+{
+    let mut out = String::with_capacity(bytes.len());
+    let mut errors = false;
+    for &b in bytes {
+        if b < 0x80 {
+            out.push(b as char);
+        } else {
+            let c = high_char(encoding, b);
+            if c == 0 {
+                out.push('\u{FFFD}');
+                errors = true;
+            } else {
+                out.push(char_of(c as u32));
+            }
+        }
+    }
+    (out, errors)
+}
+
+fn decode_user_defined(bytes: &[u8]) -> String
+    ensures { result ≡ encode_all (specs.decode_user_defined bytes.now).0 }
+{
+    let mut out = String::with_capacity(bytes.len());
+    for &b in bytes {
+        if b < 0x80 {
+            out.push(b as char);
+        } else {
+            out.push(char_of(0xF700 + b as u32));
+        }
+    }
+    out
+}
+
+// ---- UTF-8
+
+/// One byte of the UTF-8 decoder: the state after it, and whether it was an error. What it gives goes to `out`.
+#[inline(always)]
+fn utf8_step(state: (u32, u32, u32, u32, u32), b: u8, out: &mut String) -> ((u32, u32, u32, u32, u32), bool)
+    requires { specs.Valid state }
+    ensures valid { specs.Valid result.0 }
+    ensures state { result.0 ≡ (specs.utf8_step state b).2 }
+    ensures error { result.1 ≡ (specs.utf8_step state b).1 }
+    ensures out { out.new ≡ out.old ++ encode_all (specs.utf8_step state b).0 }
+{
+    let (needed, seen, low, high, code) = state;
+    if needed != 0 {
+        if (b as u32) < low || high < (b as u32) {
+            out.push('\u{FFFD}');
+            let again = utf8_start(b, out);
+            return (again.0, true);
+        }
+        let next = code * 64 + (b as u32 - 0x80);
+        if seen + 1 == needed {
+            out.push(char_of(next));
+            return ((0, 0, 0x80, 0xBF, 0), false);
+        }
+        return ((needed, seen + 1, 0x80, 0xBF, next), false);
+    }
+    utf8_start(b, out)
+}
+
+/// A byte at the start of a character.
+#[inline(always)]
+fn utf8_start(b: u8, out: &mut String) -> ((u32, u32, u32, u32, u32), bool)
+    ensures valid { specs.Valid result.0 }
+    ensures state { result.0 ≡ (specs.utf8_start b).2 }
+    ensures error { result.1 ≡ (specs.utf8_start b).1 }
+    ensures out { out.new ≡ out.old ++ encode_all (specs.utf8_start b).0 }
+{
+    let x = b as u32;
+    if x <= 0x7F {
+        out.push(b as char);
+        ((0, 0, 0x80, 0xBF, 0), false)
+    } else if x >= 0xC2 && x <= 0xDF {
+        ((1, 0, 0x80, 0xBF, x - 0xC0), false)
+    } else if x >= 0xE0 && x <= 0xEF {
+        ((2, 0, if x == 0xE0 { 0xA0 } else { 0x80 }, if x == 0xED { 0x9F } else { 0xBF }, x - 0xE0), false)
+    } else if x >= 0xF0 && x <= 0xF4 {
+        ((3, 0, if x == 0xF0 { 0x90 } else { 0x80 }, if x == 0xF4 { 0x8F } else { 0xBF }, x - 0xF0), false)
+    } else {
+        out.push('\u{FFFD}');
+        ((0, 0, 0x80, 0xBF, 0), true)
+    }
+}
+
+fn decode_utf8(bytes: &[u8]) -> (String, bool)
+    ensures text { result.0 ≡ encode_all (specs.decode_utf8 bytes.now).0 }
+    ensures errors { result.1 ≡ (specs.decode_utf8 bytes.now).1 }
+{
+    let mut out = String::with_capacity(bytes.len());
+    let mut errors = false;
+    let mut state = (0, 0, 0x80, 0xBF, 0);
+    for &b in bytes {
+        let (next, error) = utf8_step(state, b, &mut out);
+        state = next;
+        errors = errors || error;
+    }
+    if state.0 != 0 {
+        out.push('\u{FFFD}');
+        errors = true;
+    }
+    (out, errors)
+}
+
+// ---- UTF-16
+
+/// A unit with no lead surrogate before it: the lead surrogate after it, if it is one, and whether it was an error.
+#[inline(always)]
+fn utf16_unit(unit: u32, out: &mut String) -> (Option<u32>, bool)
+    requires { unit < 0x10000 }
+    ensures surrogate { (s : ℕ) → result.0 ≡ Some s → 0xD800 ≤ s × s ≤ 0xDBFF }
+    ensures lead { result.0 ≡ (specs.utf16_unit unit).2 }
+    ensures error { result.1 ≡ (specs.utf16_unit unit).1 }
+    ensures out { out.new ≡ out.old ++ encode_all (specs.utf16_unit unit).0 }
+{
+    if unit >= 0xD800 && unit <= 0xDBFF {
+        (Some(unit), false)
+    } else if unit >= 0xDC00 && unit <= 0xDFFF {
+        out.push('\u{FFFD}');
+        (None, true)
+    } else {
+        out.push(char_of(unit));
+        (None, false)
+    }
+}
+
+/// A unit after a lead surrogate.
+#[inline(always)]
+fn utf16_after(lead: u32, unit: u32, out: &mut String) -> (Option<u32>, bool)
+    requires { 0xD800 ≤ lead × lead ≤ 0xDBFF }
+    requires unit { unit < 0x10000 }
+    ensures surrogate { (s : ℕ) → result.0 ≡ Some s → 0xD800 ≤ s × s ≤ 0xDBFF }
+    ensures lead { result.0 ≡ (specs.utf16_after lead unit).2 }
+    ensures error { result.1 ≡ (specs.utf16_after lead unit).1 }
+    ensures out { out.new ≡ out.old ++ encode_all (specs.utf16_after lead unit).0 }
+{
+    if unit >= 0xDC00 && unit <= 0xDFFF {
+        out.push(char_of(0x10000 + (lead - 0xD800) * 0x400 + (unit - 0xDC00)));
+        return (None, false);
+    }
+    out.push('\u{FFFD}');
+    let again = utf16_unit(unit, out);
+    (again.0, true)
+}
+
+fn decode_utf16(big: bool, bytes: &[u8]) -> (String, bool)
+    ensures text { result.0 ≡ encode_all (specs.decode_utf16 big bytes.now).0 }
+    ensures errors { result.1 ≡ (specs.decode_utf16 big bytes.now).1 }
+{
+    let mut out = String::with_capacity(bytes.len());
+    let mut errors = false;
+    let mut lead: Option<u32> = None;
+    let mut i = 0;
+    while i + 1 < bytes.len() {
+        let (first, second) = (bytes[i] as u32, bytes[i + 1] as u32);
+        let unit = if big { first * 256 + second } else { second * 256 + first };
+        let (next, error) = match lead {
+            None => utf16_unit(unit, &mut out),
+            Some(s) => utf16_after(s, unit, &mut out),
+        };
+        lead = next;
+        errors = errors || error;
+        i += 2;
+    }
+    match lead {
+        Some(_) => {
+            out.push('\u{FFFD}');
+            errors = true;
+        }
+        None => {
+            if i < bytes.len() {
+                out.push('\u{FFFD}');
+                errors = true;
+            }
+        }
+    }
+    (out, errors)
+}
+
+// ---- Decoding
+
+fn decode_without_bom(encoding: u8, bytes: &[u8]) -> (String, bool)
+    ensures text { result.0 ≡ encode_all (specs.decode_without_bom encoding bytes.now).0 }
+    ensures errors { result.1 ≡ (specs.decode_without_bom encoding bytes.now).1 }
+{
+    if encoding == 0 {
+        decode_utf8(bytes)
+    } else if encoding == 1 {
+        decode_utf16(false, bytes)
+    } else if encoding == 2 {
+        decode_utf16(true, bytes)
+    } else if encoding == 3 {
+        if bytes.len() == 0 { (String::new(), false) } else { (String::from("\u{FFFD}"), true) }
+    } else if encoding == 4 {
+        (decode_user_defined(bytes), false)
+    } else if encoding < 33 {
+        decode_single(encoding, bytes)
+    } else {
+        (String::new(), false)
+    }
+}
+
+/// The byte at an index, or 0 past the end.
+#[inline(always)]
+fn byte_at(bytes: &[u8], i: usize) -> u8
+    ensures { result ≡ get_or bytes.now i 0 }
+{
+    if i < bytes.len() { bytes[i] } else { 0 }
+}
+
+/// The byte order mark that the bytes start with: the encoding, and its length.
+#[inline]
+fn bom(bytes: &[u8]) -> Option<(u8, usize)>
+    ensures { result ≡ specs.bom bytes.now }
+{
+    let (first, second, third) = (byte_at(bytes, 0), byte_at(bytes, 1), byte_at(bytes, 2));
+    if first == 0xEF && second == 0xBB && third == 0xBF {
+        Some((0, 3))
+    } else if first == 0xFF && second == 0xFE {
+        Some((1, 2))
+    } else if first == 0xFE && second == 0xFF {
+        Some((2, 2))
+    } else {
+        None
+    }
+}
+
+// ---- Encoding
+
+/// The decimal digits of a number, with at most `fuel` of them.
+fn push_digits(n: u32, fuel: u32, out: &mut Vec<u8>)
+    ensures { out.new ≡ out.old ++ specs.digits_from fuel n }
+{
+    if fuel == 0 {
+        return;
+    }
+    if n < 10 {
+        out.push(0x30 + n as u8);
+    } else {
+        push_digits(n / 10, fuel - 1, out);
+        out.push(0x30 + (n % 10) as u8);
+    }
+}
+
+/// A numeric character reference for the character.
+fn push_reference(c: u32, out: &mut Vec<u8>)
+    ensures { out.new ≡ out.old ++ specs.reference c }
+{
+    out.push(b'&');
+    out.push(b'#');
+    push_digits(c, 7, out);
+    out.push(b';');
+}
+
+/// The first byte from 0x80 on whose character is this one, as an offset from 0x80.
+fn index_of(encoding: u8, c: u32) -> Option<u8>
+    requires single { 5 ≤ encoding × encoding < 33 }
+    ensures { result ≡ specs.search_from encoding c 0 128 }
+    ensures bound { (i : ℕ) → result ≡ Some i → i < 128 }
+{
+    let mut i: u32 = 0;
+    while i < 128 {
+        if high_char(encoding, 0x80 + i as u8) as u32 == c {
+            return Some(i as u8);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn encode_single(encoding: u8, text: &str) -> (Vec<u8>, bool)
+    requires single { 5 ≤ encoding × encoding < 33 }
+    ensures bytes { result.0 ≡ (specs.encode_with (specs.encode_single_char encoding) (characters_of text.now)).0 }
+    ensures errors { result.1 ≡ (specs.encode_with (specs.encode_single_char encoding) (characters_of text.now)).1 }
+{
+    let mut out = Vec::with_capacity(text.len());
+    let mut errors = false;
+    for c in text.chars() {
+        let code = c as u32;
+        if code < 0x80 {
+            out.push(code as u8);
+        } else {
+            match index_of(encoding, code) {
+                Some(i) => out.push(0x80 + i),
+                None => {
+                    push_reference(code, &mut out);
+                    errors = true;
+                }
+            }
+        }
+    }
+    (out, errors)
+}
+
+fn encode_user_defined(text: &str) -> (Vec<u8>, bool)
+    ensures bytes { result.0 ≡ (specs.encode_with specs.encode_user_defined_char (characters_of text.now)).0 }
+    ensures errors { result.1 ≡ (specs.encode_with specs.encode_user_defined_char (characters_of text.now)).1 }
+{
+    let mut out = Vec::with_capacity(text.len());
+    let mut errors = false;
+    for c in text.chars() {
+        let code = c as u32;
+        if code < 0x80 {
+            out.push(code as u8);
+        } else if code >= 0xF780 && code <= 0xF7FF {
+            out.push((code - 0xF700) as u8);
+        } else {
+            push_reference(code, &mut out);
+            errors = true;
+        }
+    }
+    (out, errors)
+}
+
+// ---- Labels
+
+/// Whether a byte is ASCII whitespace.
+#[inline(always)]
+fn is_space(b: u8) -> bool
+    ensures { result ≡ specs.is_space b }
+{
+    b == 0x09 || b == 0x0A || b == 0x0C || b == 0x0D || b == 0x20
+}
+
+/// How many bytes of whitespace the bytes start with.
+fn leading(bytes: &[u8]) -> usize
+    ensures { result ≡ specs.leading bytes.now }
+{
+    let mut count = 0;
+    for &b in bytes {
+        if !is_space(b) {
+            return count;
+        }
+        count += 1;
+    }
+    count
+}
+
+/// How many bytes of whitespace the bytes end with.
+fn trailing(bytes: &[u8]) -> usize
+    ensures { result ≡ specs.trailing_at bytes.now (length bytes.now) }
+{
+    let mut count = 0;
+    while count < bytes.len() && is_space(bytes[bytes.len() - 1 - count]) {
+        count += 1;
+    }
+    count
+}
+
+/// Whether two lists of bytes are the same.
+fn same(a: &[u8], b: &[u8]) -> bool
+    ensures { result ≡ specs.same_bytes a.now b.now }
+{
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The bytes with ASCII letters in lower case.
+fn lowered(key: &[u8]) -> Vec<u8>
+    ensures { result ≡ map specs.lower key.now }
+{
+    let mut out = Vec::with_capacity(key.len());
+    for &b in key {
+        out.push(if b >= 0x41 && b <= 0x5A { b + 0x20 } else { b });
+    }
+    out
+}
+
+/// The number of the encoding that a label names.
+fn label_id(label: &[u8]) -> Option<u8>
+    ensures { result ≡ specs.for_label label.now }
+{
+    let front = leading(label);
+    let end = label.len() - trailing(label);
+    if front > end {
+        return None;
+    }
+    let key = lowered(&label[front..end]);
+    let mut i = 0;
+    while i < 190 {
+        let start = LABEL_STARTS[i] as usize;
+        let stop = LABEL_STARTS[i + 1] as usize;
+        if same(&key, &LABEL_BYTES[start..stop]) {
+            return Some(LABEL_ENCODINGS[i]);
+        }
+        i += 1;
+    }
+    None
+}
+
+impl Encoding {
+    /// The encoding that a label names, as the Encoding Standard has them, or `None`. Whitespace around the label
+    /// and the case of ASCII letters don't matter. The labels of the East Asian encodings give `None` here.
+    pub fn for_label(label: &[u8]) -> Option<Encoding>
+        ensures found { (e : types.Encoding) → result ≡ Some e → specs.for_label label.now ≡ Some e.id }
+        ensures missing { result ≡ None → specs.for_label label.now ≡ None }
+    {
+        match label_id(label) {
+            Some(id) => Some(Encoding { id }),
+            None => None,
+        }
+    }
+
+    /// The name of the encoding, as the Encoding Standard writes it.
+    pub fn name(self) -> &'static str
+        ensures { result.now ≡ specs.name self.id }
+    {
+        encodings::name_of(self.id)
+    }
+
+    /// The encoding that `encode` writes: UTF-8 for UTF-16LE, UTF-16BE and replacement, and else this one.
+    pub fn output_encoding(self) -> Encoding
+        ensures { result.id ≡ specs.output_encoding self.id }
+    {
+        if self.id == 1 || self.id == 2 || self.id == 3 { Encoding { id: 0 } } else { self }
+    }
+
+    /// Decodes the bytes. A byte order mark at their start decides the encoding, and is left out. Gives the text,
+    /// the encoding that was used, and whether an error was met and replaced by U+FFFD.
+    pub fn decode(self, bytes: &[u8]) -> (String, Encoding, bool)
+        ensures text { result.0 ≡ encode_all (specs.decode self.id bytes.now).0.0 }
+        ensures encoding { result.1.id ≡ (specs.decode self.id bytes.now).1 }
+        ensures errors { result.2 ≡ (specs.decode self.id bytes.now).0.1 }
+    {
+        match bom(bytes) {
+            Some((encoding, length)) => {
+                let (text, errors) = decode_without_bom(encoding, &bytes[length..]);
+                (text, Encoding { id: encoding }, errors)
+            }
+            None => {
+                let (text, errors) = decode_without_bom(self.id, bytes);
+                (text, self, errors)
+            }
+        }
+    }
+
+    /// Decodes the bytes, and leaves out a byte order mark of this encoding at their start, but no other.
+    pub fn decode_with_bom_removal(self, bytes: &[u8]) -> (String, bool)
+        ensures text { result.0 ≡ encode_all (specs.decode_with_bom_removal self.id bytes.now).0 }
+        ensures errors { result.1 ≡ (specs.decode_with_bom_removal self.id bytes.now).1 }
+    {
+        match bom(bytes) {
+            Some((encoding, length)) => {
+                if encoding == self.id {
+                    decode_without_bom(self.id, &bytes[length..])
+                } else {
+                    decode_without_bom(self.id, bytes)
+                }
+            }
+            None => decode_without_bom(self.id, bytes),
+        }
+    }
+
+    /// Decodes the bytes, and leaves a byte order mark as it is.
+    pub fn decode_without_bom_handling(self, bytes: &[u8]) -> (String, bool)
+        ensures text { result.0 ≡ encode_all (specs.decode_without_bom self.id bytes.now).0 }
+        ensures errors { result.1 ≡ (specs.decode_without_bom self.id bytes.now).1 }
+    {
+        decode_without_bom(self.id, bytes)
+    }
+
+    /// Encodes the text in the output encoding. A character that it doesn't have is written as a numeric character
+    /// reference of HTML, such as `&#8364;`. Gives the bytes, the encoding, and whether that happened.
+    pub fn encode(self, text: &str) -> (Vec<u8>, Encoding, bool)
+        ensures bytes { result.0 ≡ (specs.encode self.id (characters_of text.now) text.now).0.0 }
+        ensures encoding { result.1.id ≡ (specs.encode self.id (characters_of text.now) text.now).1 }
+        ensures errors { result.2 ≡ (specs.encode self.id (characters_of text.now) text.now).0.1 }
+    {
+        if self.id <= 3 {
+            (text.as_bytes().to_vec(), Encoding { id: 0 }, false)
+        } else if self.id == 4 {
+            let (bytes, errors) = encode_user_defined(text);
+            (bytes, self, errors)
+        } else if self.id < 33 {
+            let (bytes, errors) = encode_single(self.id, text);
+            (bytes, self, errors)
+        } else {
+            (Vec::new(), self, false)
+        }
+    }
+}

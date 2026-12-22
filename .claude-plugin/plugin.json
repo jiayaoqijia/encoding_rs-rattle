@@ -1,0 +1,12 @@
+{
+  "name": "encoding_rs-rattle",
+  "version": "0.1.0",
+  "description": "Use encoding_rs-rattle, the text encodings of the web for Rattle, with proofs: decode and encode UTF-8, UTF-16 and the single-byte encodings, and find the encoding of a label, as the WHATWG Encoding Standard and the Rust crate encoding_rs 0.8.44 do. The East Asian encodings are missing.",
+  "author": {
+    "name": "jiayaoqijia",
+    "url": "https://github.com/jiayaoqijia"
+  },
+  "license": "GPL-3.0-only",
+  "homepage": "https://github.com/jiayaoqijia/encoding_rs-rattle",
+  "repository": "https://github.com/jiayaoqijia/encoding_rs-rattle"
+}

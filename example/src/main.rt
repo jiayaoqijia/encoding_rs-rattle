@@ -1,0 +1,62 @@
+// Copyright 2026 The encoding_rs-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Turns old web pages into UTF-8, with a proof of what each conversion gives.
+
+#![targets("x86_64-linux")]
+
+use encoding_rs::Encoding;
+
+ghost { from Rattle.core.specs.Text.Utf8 use encode_all };
+
+/// The text of the bytes in the encoding that the label names, in UTF-8, and whether some of it was not valid. A label
+/// that names no encoding gives `None`.
+#[total]
+pub fn to_utf8(label: &[u8], bytes: &[u8]) -> Option<(String, bool)>
+    ensures found {
+        (text : List ℕ) (errors : Bool) → result ≡ Some (text, errors)
+          → (e : ℕ) × (specs.for_label label.now ≡ Some e) × (text ≡ encode_all (specs.decode_without_bom e bytes.now).0)
+            × (errors ≡ (specs.decode_without_bom e bytes.now).1)
+    }
+    ensures missing { result ≡ None → specs.for_label label.now ≡ None }
+{
+    match Encoding::for_label(label) {
+        Some(encoding) => Some(encoding.decode_without_bom_handling(bytes)),
+        None => None,
+    }
+}
+
+#[unconfined]
+fn show(label: &str, bytes: &[u8]) {
+    match to_utf8(label.as_bytes(), bytes) {
+        Some((text, errors)) => {
+            if errors {
+                println!("{:>14}: {} (with errors)", label, text);
+            } else {
+                println!("{:>14}: {}", label, text);
+            }
+        }
+        None => println!("{:>14}: no such encoding", label),
+    }
+}
+
+#[unconfined]
+fn main() {
+    show("latin1", b"caf\xe9 cr\xe8me");
+    show("windows-1251", b"\xcf\xf0\xe8\xe2\xe5\xf2");
+    show(" KOI8-R ", b"\xf0\xd2\xc9\xd7\xc5\xd4");
+    show("iso-8859-7", b"\xe3\xe5\xe9\xdc");
+    show("utf-16le", b"h\x00i\x00=\xd8\x00\xde");
+    show("utf-8", b"bad \xff byte");
+    show("shift_jis", b"\x82\xa0");
+
+    let euro = Encoding::for_label(b"windows-1252");
+    match euro {
+        Some(encoding) => {
+            let (bytes, used, errors) = encoding.encode("5 € and 1 ☃");
+            assert!(bytes.len() > 2 && bytes[2] == 0x80 && errors);
+            println!("{:>14}: {:?} (snowman written as a reference: {})", used.name(), bytes, errors);
+        }
+        None => println!("windows-1252 is missing"),
+    }
+}

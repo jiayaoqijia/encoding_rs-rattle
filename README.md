@@ -1,0 +1,494 @@
+<p align="center">
+  <img src="docs/logo.svg" width="112" alt="" />
+</p>
+
+<h1 align="center">encoding_rs-rattle</h1>
+
+<p align="center">
+  <strong>The text encodings of the web, decoded and encoded as the Encoding Standard says, with proofs</strong>
+  <br />
+  The Rust crate <a href="https://github.com/hsivonen/encoding_rs"><code>encoding_rs</code></a>, rewritten in <a href="https://github.com/anthropics/rattle">Rattle</a>, without its East Asian encodings
+</p>
+
+<p align="center">
+  <a href="#formal-verification"><img src="https://img.shields.io/badge/proofs-machine--checked-brightgreen" alt="proofs: machine-checked" /></a>
+  <img src="https://img.shields.io/badge/unsafe-none-brightgreen" alt="unsafe: none" />
+  <img src="https://img.shields.io/badge/axioms-none-brightgreen" alt="axioms: none" />
+  <a href="#tests"><img src="https://img.shields.io/badge/tested%20against%20encoding__rs%200.8.44-5.7M%20cases-blue" alt="tested against encoding_rs 0.8.44: 5.7M cases" /></a>
+  <a href="#security"><img src="https://img.shields.io/badge/status-research%2C%20unaudited-orange" alt="status: research, unaudited" /></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56"><img src="https://img.shields.io/badge/Rattle-3237c1496-blue?logo=anthropic&amp;logoColor=white" alt="Rattle: 3237c1496" /></a>
+  <a href="https://github.com/hsivonen/encoding_rs"><img src="https://img.shields.io/badge/port%20of-encoding__rs-dea584?logo=rust&amp;logoColor=white" alt="port of: encoding_rs" /></a>
+  <img src="https://img.shields.io/badge/encodings-33%20of%2040-555555" alt="encodings: 33 of 40" />
+  <img src="https://img.shields.io/badge/platform-x86--64%20Linux-555555?logo=linux&amp;logoColor=white" alt="platform: x86-64 Linux" />
+  <a href="#use-it-with-an-ai-model"><img src="https://img.shields.io/badge/AI%20skill-included-d97757?logo=claude&amp;logoColor=white" alt="AI skill: included" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-a42e2b?logo=gnu&amp;logoColor=white" alt="license: GPL-3.0" /></a>
+</p>
+
+<p align="center">
+  <a href="#quickstart">Quickstart</a> &middot;
+  <a href="#formal-verification">Formal verification</a> &middot;
+  <a href="#what-it-took">What it took</a> &middot;
+  <a href="#design">Design</a> &middot;
+  <a href="#api">API</a> &middot;
+  <a href="#tests">Tests</a> &middot;
+  <a href="#benchmarks">Benchmarks</a> &middot;
+  <a href="#use-it-with-an-ai-model">AI skill</a> &middot;
+  <a href="#faq">FAQ</a>
+</p>
+
+---
+
+> [!WARNING]
+> **This is a research project, and it isn't ready for production.** Rattle is itself a research preview, and
+> nobody has audited this code for security. The interface may change without notice.
+
+> [!NOTE]
+> **The seven East Asian encodings are missing**: Shift_JIS, EUC-JP, ISO-2022-JP, EUC-KR, GBK, gb18030 and Big5.
+> Their labels give `None`. The 33 others are here: UTF-8, UTF-16LE, UTF-16BE, replacement, x-user-defined and the 28
+> single-byte encodings. The functions give a `String` or a `Vec<u8>`, not a `Cow`, and there are no streaming
+> decoders and encoders.
+
+A web page, an e-mail or an old file says which encoding its bytes are in, by a label such as `latin1` or
+`Shift_JIS`. The [Encoding Standard](https://encoding.spec.whatwg.org) of WHATWG says which encoding each of 228 labels
+names, how each encoding turns bytes into text, and what to do with bytes that are not valid. Browsers follow it, and
+Firefox does so with the Rust crate `encoding_rs`. This library answers as `encoding_rs` 0.8.44 does for 33 of its 40
+encodings. What `decode`, `encode` and `for_label` give is proved to be what a definition says, which follows the
+standard's own steps: the UTF-8 decoder with its bounds on the second byte, the UTF-16 decoder with its lead
+surrogate, the tables of the single-byte encodings, the byte order marks, and the numeric character references of HTML
+for characters that an encoding doesn't have.
+
+```rust
+use encoding_rs::Encoding;
+
+let latin = Encoding::for_label(b" Latin1 ").unwrap();          // windows-1252, as the standard says
+let (text, used, errors) = latin.decode(b"caf\xe9 \x80");        // "café €", windows-1252, false
+let (text, _, errors) = encoding_rs::UTF_8.decode(b"\xef\xbb\xbfbad \xff");   // "bad \u{FFFD}", true
+let (bytes, used, errors) = latin.encode("5 € and ☃");          // b"5 \x80 and &#9731;", windows-1252, true
+```
+
+| Claim | Basis |
+|:--|:--|
+| `decode`, `decode_with_bom_removal` and `decode_without_bom_handling` give the text and the error flag that the [definition](#formal-verification) says, for every encoding and every list of bytes | **Proved**, with no exception |
+| `encode` gives the bytes, the encoding and the error flag that the definition says, for every encoding and every text | **Proved**, with no exception |
+| `for_label` gives the encoding of the definition's list of labels, after trimming whitespace and lowering ASCII letters | **Proved**, with no exception |
+| `name` and `output_encoding` give what the definition says | **Proved** |
+| The tables of the 28 single-byte encodings and the 190 labels are those of the crate | [**Generated**](#the-definition-is-data) from the crate's source, and not proved |
+| The definition's decoders are the standard's | **Read** against it step by step, and **tested** |
+| All of it gives the same results as the Rust crate | **Tested**, on 4,215,267 decodings, 1,439,658 encodings and 25,016 labels |
+| windows-1252 decodes as fast as the Rust crate; UTF-8 about 90 times slower | **Measured**, on one machine |
+
+## Features
+
+- **Proved for every input**: the decoders of UTF-8, UTF-16LE, UTF-16BE, replacement and x-user-defined, and of the
+  28 single-byte encodings, with the standard's handling of errors: one U+FFFD for each maximal bad sequence of UTF-8,
+  and for each lone surrogate or odd byte of UTF-16.
+- **Byte order marks**, as the crate's three ways of decoding treat them.
+- **Encoding into any of them**, with `&#NNNN;` for a character that the encoding doesn't have, and UTF-8 for UTF-16
+  and replacement, as the standard says.
+- **Labels** with whitespace around them and ASCII letters in either case.
+- **No `unsafe`.** Each index into a table is proved to be in it.
+
+## Quickstart
+
+You need x86-64 Linux with AVX2, gcc, Python 3 and [Bazelisk](https://bazel.build/install/bazelisk), installed as
+`bazel`. Rattle has no package manager and no binary release, so build its compiler from source first. That takes four
+to six hours, needs [rustup](https://rustup.rs) and 32 GiB of memory, and has to be done once. Rattle's
+[README](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md#building-from-source)
+says more.
+
+```bash
+# Rattle, at the commit that this repository is proved with
+git clone https://github.com/anthropics/rattle.git
+git -C rattle checkout 3237c1496
+(cd rattle/antt && rustup target add x86_64-unknown-linux-musl)
+(cd rattle/rattle && ./bootstrap.sh)
+```
+
+Then get this repository beside it, check every proof, and run the tests:
+
+```bash
+git clone https://github.com/jiayaoqijia/encoding_rs-rattle.git
+cd encoding_rs-rattle
+bazel build //...
+bazel run //example
+
+# Write what the Rust crate decodes and encodes for 5.7 million inputs, and compare them with the proved program's
+cargo run --release --manifest-path tests/oracle/Cargo.toml -- $PWD/tests/vectors/all.txt
+bazel run //tests/vector_test -- $PWD/tests/vectors/all.txt
+```
+
+The first build also checks the proofs of Rattle's standard library, which took about a quarter of an hour on 8 cores.
+This library's own proofs take a few minutes more.
+
+### In your own project
+
+Add both modules to your `MODULE.bazel`, with the paths of your checkouts:
+
+```starlark
+bazel_dep(name = "rattle")
+local_path_override(module_name = "rattle", path = "../rattle/rattle")
+
+bazel_dep(name = "encoding_rs_rattle")
+local_path_override(module_name = "encoding_rs_rattle", path = "../encoding_rs-rattle")
+```
+
+and depend on the library in your `BUILD.bazel`:
+
+```starlark
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "app",
+    deps = [
+        "@rattle//library/std",
+        "@encoding_rs_rattle//encoding_rs",
+    ],
+)
+```
+
+## Formal verification
+
+`bazel build` checks the proof of every contract, and makes no executable if one fails. The contracts rest on the
+definition in [`encoding_rs/specs/Lib.antt`](encoding_rs/specs/Lib.antt), with the tables in
+[`Data.antt`](encoding_rs/specs/Data.antt). A text is the list of its characters' numbers, and bytes are a list of
+numbers too. This is part of it:
+
+```
+decode_without_bom encoding bytes =
+    cond (eqb encoding UTF_8) (decode_utf8 bytes)
+    (cond (eqb encoding UTF_16LE) (decode_utf16 false bytes)
+    (cond (eqb encoding UTF_16BE) (decode_utf16 true bytes)
+    (cond (eqb encoding REPLACEMENT) (decode_replacement bytes)
+    (cond (eqb encoding X_USER_DEFINED) (decode_user_defined bytes)
+    (cond (ltb encoding encodings) (decode_single encoding bytes) ([], false))))))
+
+-- UTF-8: the bytes still needed, those seen, the bounds of the next, and the code point so far
+utf8_step (needed, seen, low, high, code) b =
+    cond (eqb needed 0) (utf8_start b)
+      (cond (ltb b low || ltb high b)
+        (let again = utf8_start b in (FFFD ∷ again.0, true, again.2))
+        (cond (eqb (seen + 1) needed) ([ scalar_or_fffd (code * 64 + (b - 0x80)) ], false, fresh)
+          ([], false, (needed, seen + 1, 0x80, 0xBF, code * 64 + (b - 0x80)))))
+
+decode encoding bytes =
+    elim (bom bytes) [
+      | None ↦ (decode_without_bom encoding bytes, encoding)
+      | Some found ↦ (decode_without_bom found.0 (drop found.1 bytes), found.0)
+    ]
+
+encode_single_char encoding c =
+    cond (ltb c 0x80) ([ c ], false)
+      (elim (search_from encoding c 0 128) [ None ↦ (reference c, true) | Some i ↦ ([ 0x80 + i ], false) ])
+
+for_label label = find_label (map lower (trim label)) labels
+```
+
+`utf8_step` is the standard's UTF-8 decoder, one byte at a time: a byte out of bounds ends the character with U+FFFD
+and is read again as the start of the next. `scalar_or_fffd` is there because the code makes a `char`; the decoder
+never makes a surrogate or a number past U+10FFFF, and the proof shows that the code agrees with it either way. The
+UTF-16 decoder is the same kind of definition, over pairs of bytes and a lead surrogate. A single-byte encoding has a
+table of 128 characters for the bytes from 0x80 on, with 0 where there is none.
+
+```mermaid
+flowchart LR
+    src["<b>encoding_rs/src</b><br/>code with contracts"] --> rattle["<b>rattle</b><br/>the compiler"]
+    specs["<b>encoding_rs/specs</b><br/>the decoders and the tables"] --> rattle
+    rattle --> goals["proof goals"]
+    goals --> antt{"<b>AnTT</b><br/>the proof checker"}
+    proofs["<b>encoding_rs/proofs</b><br/>answers to the goals"] --> antt
+    antt -- "each goal is proved" --> exe["x86-64 executable"]
+    antt -- "a goal is open" --> stop["no executable"]
+    classDef good fill:#d3f9d8,stroke:#2b8a3e,color:#1b1b1b
+    classDef bad fill:#ffe3e3,stroke:#c92a2a,color:#1b1b1b
+    class exe good
+    class stop bad
+```
+
+### What is proved
+
+| Function | Promise |
+|:--|:--|
+| `Encoding::for_label(label)` | `Some(e)` only if `for_label label` is the number of `e`, and `None` only if it is none |
+| `e.name()`, `e.output_encoding()` | `name` and `output_encoding` of `e` |
+| `e.decode(bytes)` | The UTF-8 of `decode e bytes`, the encoding that it used, and its error flag |
+| `e.decode_with_bom_removal(bytes)`, `e.decode_without_bom_handling(bytes)` | The UTF-8 and the error flag of `decode_with_bom_removal` and `decode_without_bom` |
+| `e.encode(text)` | The bytes of `encode e` of the text's characters, the encoding, and the error flag |
+
+Each inner function has a contract too: each decoder and its step, the search of a table, the digits of a reference,
+the trimming and lowering of a label. Nothing panics, and every call ends.
+[`encoding_rs/proofs/Tables.antt`](encoding_rs/proofs/Tables.antt) shows, by computing, that the tables have no
+surrogate and that every label in the code is the one in the definition. [`example`](example) turns old pages into
+UTF-8, with a proof of what it gives.
+
+### The definition is data
+
+> [!IMPORTANT]
+> Nothing can prove that the tables are the standard's, or that the definition's decoders are its algorithms. If they
+> are wrong, the proof is of the wrong thing, and the answers are wrong in the same way.
+
+[`tools/generate.py`](tools/generate.py) reads the crate's `src/data.rs` and the labels and names in its `src/lib.rs`,
+and writes [`specs/Data.antt`](encoding_rs/specs/Data.antt), [`src/tables.rt`](encoding_rs/src/tables.rt) and
+[`src/encodings.rt`](encoding_rs/src/encodings.rt). The decoders were written from the standard's sections 4, 9, 10, 14
+and 15, which the crate's code follows. The vector test compares the whole program with the crate.
+
+```bash
+python3 -I tools/generate.py CRATE --compare      # says whether the files here are what it would write
+```
+
+where `CRATE` is the folder of the crate's source, 0.8.44.
+
+### What the proofs rest on
+
+> [!NOTE]
+> Formal verification is never absolute. It moves the trust from the code to a smaller set of things.
+
+- **The definition and the contracts.** A proof shows that the code does what they say, not that they say what you
+  want. They are the part to review: the public ones in [`encoding_rs/src/lib.rt`](encoding_rs/src/lib.rt), the
+  decoders in [`specs/Lib.antt`](encoding_rs/specs/Lib.antt), and [the tables](#the-definition-is-data).
+- **Rattle.** The proof is as good as AnTT's checker, the front end that reads the source, the contracts of the
+  standard library, and the model of the processor and of Linux. Rattle's [threat model](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md)
+  lists these, with the holes that are known.
+- **The whole program.** Rattle gives its guarantee to an executable, and the contracts of a library hold in one that
+  it has verified. [`tests/vector_test`](tests/vector_test) is such a program.
+
+The proofs say nothing about how long a call takes or what can be learnt from its timing. A program can still end
+because it has no stack or heap left.
+
+[SOUNDNESS.md](SOUNDNESS.md) has the whole list.
+
+## What it took
+
+Lines, without comments and blank ones:
+
+| | Code | Contracts and specification | Proofs |
+|:--|--:|--:|--:|
+| Tables, names and labels | 423 | 560 | 37 |
+| The rest | 391 | 226 | 792 |
+
+The tables needed no proof by hand: the proof checker computes that each of the 3,584 characters is no surrogate,
+and that each of the 190 labels in the code's packed bytes is the definition's. What did need one is each loop's
+link to the definition's recursion: a decoder that reads bytes by index, while the definition takes them off the
+front of a list, and the UTF-8 decoder's state, whose invariant `Valid` says that the code point so far fits in the
+bits of the bytes seen, so that the code never makes a `char` out of something too large. The search for a label runs
+over the packed bytes by index, and its proof joins each slice to the definition's list of labels.
+
+## Design
+
+```mermaid
+flowchart LR
+    label["label"] --> trim["<b>trim</b> and <b>lower</b>"]
+    trim --> find["<b>label_id</b><br/>190 labels, packed"]
+    find --> enc["Encoding"]
+    bytes["bytes"] --> bom{"byte order mark?"}
+    enc --> bom
+    bom --> which{"which encoding?"}
+    which -- "UTF-8" --> u8["the standard's decoder,<br/>a byte at a time"]
+    which -- "UTF-16" --> u16["pairs of bytes,<br/>and a lead surrogate"]
+    which -- "single-byte" --> single["<b>SINGLES</b><br/>128 characters each"]
+    which -- "x-user-defined, replacement" --> other["arithmetic"]
+    u8 --> text["String"]
+    u16 --> text
+    single --> text
+    other --> text
+    classDef look fill:#d0ebff,stroke:#1971c2,color:#1b1b1b
+    classDef done fill:#d3f9d8,stroke:#2b8a3e,color:#1b1b1b
+    class find,single look
+    class text done
+```
+
+The 28 tables are one array of 3,584 numbers. To encode a character into a single-byte encoding, the code searches
+the encoding's 128 entries, where the crate has a faster reverse index. The UTF-8 decoder runs the standard's
+algorithm for every byte, where the crate checks whole words of ASCII at once and calls the standard library's
+validation; that is why it is much slower here.
+
+## API
+
+| Part | What it is |
+|:--|:--|
+| `struct Encoding` | One of the 33 encodings; `Copy` |
+| `UTF_8`, `WINDOWS_1252`, … | A constant for each of them, named as in the crate |
+| `Encoding::for_label(&[u8]) -> Option<Encoding>` | The encoding that a label names |
+| `name(self) -> &'static str`, `output_encoding(self) -> Encoding` | Its name as the standard writes it, and the encoding that `encode` writes |
+| `decode(self, &[u8]) -> (String, Encoding, bool)` | Sniffs a byte order mark, and gives the text, the encoding used, and whether there were errors |
+| `decode_with_bom_removal(self, &[u8]) -> (String, bool)` | Leaves out a byte order mark of this encoding |
+| `decode_without_bom_handling(self, &[u8]) -> (String, bool)` | Leaves a byte order mark as it is |
+| `encode(self, &str) -> (Vec<u8>, Encoding, bool)` | The bytes, the encoding, and whether a character was written as `&#NNNN;` |
+
+In the crate the constants are `&'static Encoding` and the results are `Cow`s, which borrow the input when nothing
+changes. Here an `Encoding` is a small value, and the results are always new.
+
+### What is missing
+
+- Shift_JIS, EUC-JP, ISO-2022-JP, EUC-KR, GBK, gb18030 and Big5, and their labels.
+- The streaming `Decoder` and `Encoder`, and the functions without replacement, such as
+  `decode_without_bom_handling_and_without_replacement`.
+- `for_label_no_replacement`, `new_decoder`, `is_single_byte`, `is_ascii_compatible`, the module `mem`, and the
+  crate's features `serde`, `simd-accel` and `fast-*`.
+- Other systems than x86-64 Linux.
+
+## Use it with an AI model
+
+[`skills/encoding_rs-rattle`](skills/encoding_rs-rattle/SKILL.md) is a skill for Claude Code and other tools that
+read [Agent Skills](https://agentskills.io). It tells the model how to add the library to a project, what each function
+promises, and how to use that in a proof. In Claude Code:
+
+```
+/plugin marketplace add jiayaoqijia/encoding_rs-rattle
+/plugin install encoding_rs-rattle@encoding_rs-rattle
+```
+
+Or copy the folder into your tool's folder of skills:
+
+```bash
+cp -r skills/encoding_rs-rattle ~/.claude/skills/
+```
+
+Then ask for what you need, for example:
+
+> Read a file whose encoding a header names, turn it into UTF-8, and prove that bytes below 0x80 come out unchanged.
+
+Rattle's own [two skills](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/skills)
+help with the language and its proofs, so install them too.
+
+## Layout
+
+| Folder | Contents |
+|:--|:--|
+| [`encoding_rs/src`](encoding_rs/src) | The code with its contracts, the tables, and the constants |
+| [`encoding_rs/specs`](encoding_rs/specs) | The decoders, the encoders and the labels as a definition, and the tables |
+| [`encoding_rs/proofs`](encoding_rs/proofs) | The proofs |
+| [`example`](example) | A small program with a contract and its proof, to start from |
+| [`skills`](skills) | The [skill for AI models](#use-it-with-an-ai-model) |
+| [`tests/oracle`](tests/oracle) | A Rust program that writes what the Rust crate gives for 5.7 million inputs |
+| [`tests/vector_test`](tests/vector_test) | The proved program that compares its own results with them |
+| [`tools`](tools) | Writes the tables from the crate's source |
+| [`bench`](bench) | The benchmarks, here and in Rust |
+
+## Tests
+
+For each of the 33 encodings, the proved program decodes, in all three ways, the empty text, every byte, every pair
+of bytes for UTF-8 and UTF-16, and 200,000 random lists of bytes for those three and 20,000 for the others. The
+random bytes lean on the ones where decoders differ: those after 0xE0, 0xED, 0xF0 and 0xF4, continuation bytes, lead
+and trail surrogates, and byte order marks. It encodes every character below U+3000, every 97th above it, and 20,000
+random texts made mostly of the characters that the encoding has, those of x-user-defined, and others that it
+doesn't have. It looks up each of the crate's 228 labels as it is, in capitals, and 20 times with whitespace,
+random case and sometimes a byte changed, and 20,000 random short labels. All 5,679,941 results are those of the Rust
+crate 0.8.44, except that the 382 labels of the East Asian encodings give `None`. The [quickstart](#quickstart) has
+the commands.
+
+<details>
+<summary><b>Twenty planted bugs that count, and the build refused each of them</b></summary>
+
+A contract can be proved and still say too little. As a check on that, these bugs were planted one at a time:
+
+| Bug | Where | How the build refused it |
+|---|---|---|
+| `high_char` reads the table entry before | `high_char` | an open goal: the index `(encoding - 5) * 128 + (b - 127)` may be 3,584 |
+| x-user-defined decodes bytes from 0x80 to U+F780 on | `decode_user_defined` | an open goal: the loop's invariant |
+| A single-byte decoder starts with the error flag set | `decode_single` | an open goal: the loop's invariant at its start |
+| UTF-8 takes overlong forms after E0 | `utf8_start` | an open goal: `result.0 ≡ (specs.utf8_start b).2` |
+| UTF-8 takes surrogates after ED | `utf8_start` | an open goal: the same |
+| UTF-8 drops the byte after a broken sequence | `utf8_step` | an open goal: `result.0 ≡ (specs.utf8_step state b).2` |
+| UTF-8 forgets a sequence cut off at the end | `decode_utf8` | an open goal: `result.0 ≡ encode_all (specs.decode_utf8 bytes.now).0` |
+| UTF-16 joins surrogates by 9 bits | `utf16_after` | an open goal: `out.new ≡ out.old ++ encode_all (specs.utf16_after lead unit).0` |
+| UTF-16BE reads the two bytes of a unit the other way | `decode_utf16` | a proof fails, with the unit 55,513 where the definition has 55,768 |
+| UTF-16 starts as if after a lead surrogate | `decode_utf16` | an open goal: the loop's invariant at its start |
+| The mark FF FE is taken for UTF-16BE | `bom` | an open goal: `result ≡ specs.bom bytes.now` |
+| `decode_with_bom_removal` removes any mark | `decode_with_bom_removal` | an open goal: its contract's `text` |
+| A reference ends with a colon | `push_reference` | an open goal: `out.new ≡ out.old ++ specs.reference c` |
+| `encode` into UTF-16 says UTF-16 | `encode` | an open goal: its contract's `encoding` |
+| `output_encoding` keeps replacement | `output_encoding` | an open goal: `result.id ≡ specs.output_encoding self.id` |
+| A vertical tab is taken for whitespace | `is_space` | an open goal: `result ≡ specs.is_space b` |
+| Lowering moves letters one too far | `lowered` | an open goal: the loop's invariant |
+| A label keeps its whitespace at the end | `label_id` | an open goal: the loop's invariant at its start |
+| A label gives the encoding of the next one | `label_id` | an open goal: `i + 1 < 190` |
+| The name of windows-1252 is capitalized | `name` | an open goal: `result.now ≡ specs.name id` |
+
+Three more were refused, but they aren't counted, since the refusal shows no value or goal that the bug makes false:
+a single-byte decoder that sets no error flag for a byte with no character, x-user-defined encoding U+F700 to U+F77F
+(both refused because a proof names a step that the bug removed), and the search for a label stopping before the last
+one (refused because a proof names the bound 190).
+
+Some proofs name the steps of the code, so a build also refuses a change there that does no harm. Each bug was
+therefore read against its contract too, and breaks it.
+
+</details>
+
+## Benchmarks
+
+Decoding 200,000 characters of text, and encoding them, in one call. This is the time for one character, and the
+lower the better. `Rust` is `encoding_rs` 0.8.44, compiled by rustc 1.97 with LTO. Rattle always assumes a processor
+with AVX2, and the last column lets rustc assume it too.
+
+| Text | Call | This crate | Rust | Rust with AVX2 |
+|:--|:--|--:|--:|--:|
+| English | UTF-8 `decode_without_bom_handling` | 3.68 ns | 0.042 ns | **0.022 ns** |
+| Russian and Chinese | UTF-8 `decode_without_bom_handling` | 28.21 ns | 0.310 ns | **0.313 ns** |
+| Russian and Chinese | UTF-16LE `decode_without_bom_handling` | 19.39 ns | 13.11 ns | **11.31 ns** |
+| French | windows-1252 `decode_without_bom_handling` | **4.69 ns** | 5.18 ns | 4.88 ns |
+| French | windows-1252 `encode` | 14.65 ns | 6.16 ns | **5.59 ns** |
+
+These are the best of 3 runs of 21 each, on a shared cloud machine (Intel Xeon at 2.2 GHz) that other jobs used at the
+same time. The crate's UTF-8 decoder checks the input with the standard library's validation, which takes words at a
+time, and then copies it, while this one runs the standard's state machine for each byte and pushes each character.
+`bazel run //bench` and `cargo run --release` in `bench/rust` time the same source.
+
+## FAQ
+
+### Why are the East Asian encodings missing?
+
+They have large tables, of up to 23,940 characters, and decoders with more states. They are the next part to port.
+Until then, their labels give `None`, so a program can tell.
+
+### Is it ready for production?
+
+No. Rattle is a research preview, and this code has had no security audit and has no users yet.
+
+### Can I use it from Rust or C?
+
+No. Rattle looks like Rust, but it's a language of its own, and there is no C interface. Use `encoding_rs` there.
+
+### Do I have to read the proofs?
+
+No. Each build checks them, and refuses a proof with a hole or with an axiom that the build file doesn't list. None
+is listed here. Read the contracts in `src/lib.rt`, the definition in `specs/Lib.antt` and the tables in
+`specs/Data.antt`.
+
+### What happens if I change the code?
+
+The build fails until the proofs fit again. `bazel run //encoding_rs:encoding_rs.dev` is faster than a build and lists
+the goals that are open, but it gives no verdict.
+
+### Why is there no CI badge?
+
+There is no CI. Checking the proofs needs a large machine, so each version is built and tested on a Linux machine
+before it is pushed.
+
+## Security
+
+Nobody has audited this code. If you think that you have found a security bug, please report it
+[privately](https://github.com/jiayaoqijia/encoding_rs-rattle/security/advisories/new), and not in a public issue.
+[SECURITY.md](SECURITY.md) says what counts as one. A contract that is proved but says the wrong thing does, and so
+does a wrong table or step in the definition. [RustSec](https://rustsec.org) has no advisory for the Rust crate.
+
+## Contributing
+
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says what a change needs.
+
+## License and credits
+
+encoding_rs-rattle is free software under the [GNU General Public License, version 3](LICENSE). You may use, study,
+change and share it. If you distribute a program that contains it, that program has to be under a compatible license,
+with its source.
+
+The interface and the tables are those of [`encoding_rs`](https://github.com/hsivonen/encoding_rs) by Henri Sivonen,
+copyright Mozilla Foundation, which is under the Apache-2.0 or MIT license, as you choose. Its data is from the Encoding
+Standard of WHATWG, under the BSD 3-Clause license. The terms are in [`licenses/encoding_rs`](licenses/encoding_rs).
+Neither the authors of the crate nor WHATWG has a part in this port. [THIRD_PARTY.md](THIRD_PARTY.md) says what comes
+from where.
+
+The layout of this page follows [mlkem-native](https://github.com/pq-code-package/mlkem-native) and
+[ETH2030](https://github.com/alt-research/eth2030).

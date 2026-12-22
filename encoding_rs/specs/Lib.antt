@@ -1,0 +1,244 @@
+-- Copyright 2026 The encoding_rs-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The encodings of the web, as the WHATWG Encoding Standard defines them and the Rust crate encoding_rs 0.8.44
+-- implements them: UTF-8, UTF-16LE, UTF-16BE, replacement, x-user-defined and the 28 single-byte encodings.
+--
+-- A text is a list of bytes, and decoded text a list of characters, each its number. Each decoder is the
+-- standard's algorithm, which reads the bytes from the first on with a little state, written as a function of the
+-- list. A decoder gives the characters and whether it met an error, which it replaced by U+FFFD.
+
+pub mod Data
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.encoding_rs.specs.Data use
+    REPLACEMENT, UTF_16BE, UTF_16LE, UTF_8, X_USER_DEFINED, encodings, first_single, labels, names, singles
+from native.Bool use eqb, leb, ltb
+from native.List use drop, get_or, length, take
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from RattleGenerated.Prelude use None, Option, Some
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub FFFD : ℕ
+FFFD = 0xFFFD
+
+-- Characters and whether an error was met, after more of the same.
+abbrev pub then : (List ℕ × Bool) → (List ℕ × Bool) → List ℕ × Bool
+then first later = (first.0 ++ later.0, first.1 || later.1)
+
+-- ---- Labels
+
+-- The ASCII whitespace that a label may have around it.
+abbrev pub is_space : (b : ℕ) → Bool
+is_space b = eqb b 0x09 || eqb b 0x0A || eqb b 0x0C || eqb b 0x0D || eqb b 0x20
+
+-- How many bytes of whitespace a list starts with.
+abbrev pub leading : List ℕ → ℕ
+leading [] = 0
+leading (b ∷ rest) = cond (is_space b) (suc (leading rest)) 0
+
+-- How many bytes of whitespace the first `n` bytes of a list end with.
+abbrev pub trailing_at : (bytes : List ℕ) (n : ℕ) → ℕ
+trailing_at _ zero = 0
+trailing_at bytes (suc n) = cond (is_space (get_or bytes n 0)) (suc (trailing_at bytes n)) 0
+
+-- The label without the whitespace at its start and at its end.
+abbrev pub trim : List ℕ → List ℕ
+trim label = drop (leading label) (take (length label - trailing_at label (length label)) label)
+
+abbrev pub lower : (b : ℕ) → ℕ
+lower b = cond (leb 0x41 b && leb b 0x5A) (b + 0x20) b
+
+abbrev pub same_bytes : List ℕ → List ℕ → Bool
+same_bytes [] [] = true
+same_bytes (x ∷ xs) (y ∷ ys) = eqb x y && same_bytes xs ys
+same_bytes _ _ = false
+
+abbrev pub find_label : (key : List ℕ) → List (List ℕ × ℕ) → Option ℕ
+find_label _ [] = None
+find_label key ((label, encoding) ∷ rest) = cond (same_bytes key label) (Some encoding) (find_label key rest)
+
+-- The encoding that a label names: without whitespace around it, and with ASCII letters in either case.
+abbrev pub for_label : (label : List ℕ) → Option ℕ
+for_label label = find_label (map lower (trim label)) labels
+
+-- A label and the encoding that it names, by its number in `labels`.
+abbrev pub label_at : (i : ℕ) → List ℕ × ℕ
+label_at i = get_or labels i ([], 0)
+
+-- The name of an encoding, in ASCII.
+abbrev pub name : (encoding : ℕ) → List ℕ
+name encoding = get_or names encoding []
+
+-- The encoding that `encode` writes: UTF-8 for those that can't be written.
+abbrev pub output_encoding : (encoding : ℕ) → ℕ
+output_encoding encoding =
+    cond (eqb encoding UTF_16LE || eqb encoding UTF_16BE || eqb encoding REPLACEMENT) UTF_8 encoding
+
+-- ---- Single-byte encodings, and x-user-defined
+
+-- The character of a byte from 0x80 on, or 0 if the encoding has none.
+abbrev pub high_char : (encoding b : ℕ) → ℕ
+high_char encoding b = get_or singles ((encoding - first_single) * 128 + (b - 0x80)) 0
+
+abbrev pub decode_single : (encoding : ℕ) → List ℕ → List ℕ × Bool
+decode_single _ [] = ([], false)
+decode_single encoding (b ∷ rest) =
+    then (cond (ltb b 0x80) ([ b ], false)
+        (cond (eqb (high_char encoding b) 0) ([ FFFD ], true) ([ high_char encoding b ], false)))
+      (decode_single encoding rest)
+
+abbrev pub decode_user_defined : List ℕ → List ℕ × Bool
+decode_user_defined [] = ([], false)
+decode_user_defined (b ∷ rest) = then ([ cond (ltb b 0x80) b (0xF700 + b) ], false) (decode_user_defined rest)
+
+-- ---- UTF-8, as the standard's decoder: the bytes still needed, those seen, the bounds of the next, and the code
+-- point so far.
+
+abbrev pub fresh : ℕ × ℕ × ℕ × ℕ × ℕ
+fresh = (0, 0, 0x80, 0xBF, 0)
+
+-- A code point that the decoder makes is a scalar value. The code turns it into a `char`, and this is what it does
+-- with one that isn't, which the decoder never makes.
+abbrev pub scalar_or_fffd : (code : ℕ) → ℕ
+scalar_or_fffd code = cond (ltb code 0xD800 || (leb 0xE000 code && ltb code 0x110000)) code FFFD
+
+-- A byte at the start of a character: what it gives, whether that is an error, and the state after it.
+abbrev pub utf8_start : (b : ℕ) → List ℕ × Bool × (ℕ × ℕ × ℕ × ℕ × ℕ)
+utf8_start b =
+    cond (leb b 0x7F) ([ b ], false, fresh)
+    (cond (leb 0xC2 b && leb b 0xDF) ([], false, (1, 0, 0x80, 0xBF, b - 0xC0))
+    (cond (leb 0xE0 b && leb b 0xEF) ([], false, (2, 0, cond (eqb b 0xE0) 0xA0 0x80, cond (eqb b 0xED) 0x9F 0xBF, b - 0xE0))
+    (cond (leb 0xF0 b && leb b 0xF4) ([], false, (3, 0, cond (eqb b 0xF0) 0x90 0x80, cond (eqb b 0xF4) 0x8F 0xBF, b - 0xF0))
+      ([ FFFD ], true, fresh))))
+
+-- What the decoder's state keeps: the code point so far fits in the bits of the bytes seen.
+abbrev pub Valid : (state : ℕ × ℕ × ℕ × ℕ × ℕ) → Type 0
+Valid (needed, seen, low, high, code) =
+    (needed ≤ 3) × ((seen < needed) ⊎ ((needed ≡ 0) × (seen ≡ 0))) × (code < cond (eqb seen 0) 32 (cond (eqb seen 1) 2048 131072)) × (0x80 ≤ low) × (high ≤ 0xBF)
+
+-- A byte in a character. One out of bounds ends the character with an error, and starts again.
+abbrev pub utf8_step : (state : ℕ × ℕ × ℕ × ℕ × ℕ) (b : ℕ) → List ℕ × Bool × (ℕ × ℕ × ℕ × ℕ × ℕ)
+utf8_step (needed, seen, low, high, code) b =
+    cond (eqb needed 0) (utf8_start b)
+      (cond (ltb b low || ltb high b)
+        (let again = utf8_start b in (FFFD ∷ again.0, true, again.2))
+        (cond (eqb (seen + 1) needed) ([ scalar_or_fffd (code * 64 + (b - 0x80)) ], false, fresh)
+          ([], false, (needed, seen + 1, 0x80, 0xBF, code * 64 + (b - 0x80)))))
+
+abbrev pub utf8_from : (state : ℕ × ℕ × ℕ × ℕ × ℕ) → List ℕ → List ℕ × Bool
+utf8_from state [] = cond (eqb state.0 0) ([], false) ([ FFFD ], true)
+utf8_from state (b ∷ rest) =
+    let it = utf8_step state b in then (it.0, it.1) (utf8_from it.2 rest)
+
+abbrev pub decode_utf8 : List ℕ → List ℕ × Bool
+decode_utf8 bytes = utf8_from fresh bytes
+
+-- ---- UTF-16, as the standard's decoder: the first byte of a unit, and a lead surrogate, if there is one.
+
+abbrev pub unit_of : (big : Bool) (first second : ℕ) → ℕ
+unit_of big first second = cond big (first * 256 + second) (second * 256 + first)
+
+-- A unit with no lead surrogate before it.
+abbrev pub utf16_unit : (unit : ℕ) → List ℕ × Bool × Option ℕ
+utf16_unit unit =
+    cond (leb 0xD800 unit && leb unit 0xDBFF) ([], false, Some unit)
+      (cond (leb 0xDC00 unit && leb unit 0xDFFF) ([ FFFD ], true, None) ([ unit ], false, None))
+
+-- A unit after a lead surrogate.
+abbrev pub utf16_after : (lead unit : ℕ) → List ℕ × Bool × Option ℕ
+utf16_after lead unit =
+    cond (leb 0xDC00 unit && leb unit 0xDFFF) ([ 0x10000 + (lead - 0xD800) * 0x400 + (unit - 0xDC00) ], false, None)
+      (let again = utf16_unit unit in (FFFD ∷ again.0, true, again.2))
+
+abbrev pub utf16_from : (big : Bool) (lead : Option ℕ) → List ℕ → List ℕ × Bool
+utf16_from _ None [] = ([], false)
+utf16_from _ (Some _) [] = ([ FFFD ], true)
+utf16_from _ _ (_ ∷ []) = ([ FFFD ], true)
+utf16_from big lead (first ∷ second ∷ rest) =
+    let it : List ℕ × Bool × Option ℕ = elim lead [ None ↦ utf16_unit (unit_of big first second) | Some s ↦ utf16_after s (unit_of big first second) ] in
+      then (it.0, it.1) (utf16_from big it.2 rest)
+
+abbrev pub decode_utf16 : (big : Bool) → List ℕ → List ℕ × Bool
+decode_utf16 big bytes = utf16_from big None bytes
+
+-- ---- Decoding
+
+abbrev pub decode_replacement : List ℕ → List ℕ × Bool
+decode_replacement [] = ([], false)
+decode_replacement (_ ∷ _) = ([ FFFD ], true)
+
+-- The crate's `decode_without_bom_handling`.
+abbrev pub decode_without_bom : (encoding : ℕ) → List ℕ → List ℕ × Bool
+decode_without_bom encoding bytes =
+    cond (eqb encoding UTF_8) (decode_utf8 bytes)
+    (cond (eqb encoding UTF_16LE) (decode_utf16 false bytes)
+    (cond (eqb encoding UTF_16BE) (decode_utf16 true bytes)
+    (cond (eqb encoding REPLACEMENT) (decode_replacement bytes)
+    (cond (eqb encoding X_USER_DEFINED) (decode_user_defined bytes)
+    (cond (ltb encoding encodings) (decode_single encoding bytes) ([], false))))))
+
+-- The byte order mark that a text starts with: the encoding that it names, and its length; or none.
+abbrev pub bom : List ℕ → Option (ℕ × ℕ)
+bom bytes =
+    cond (eqb (get_or bytes 0 0) 0xEF && eqb (get_or bytes 1 0) 0xBB && eqb (get_or bytes 2 0) 0xBF) (Some (UTF_8, 3))
+    (cond (eqb (get_or bytes 0 0) 0xFF && eqb (get_or bytes 1 0) 0xFE) (Some (UTF_16LE, 2))
+    (cond (eqb (get_or bytes 0 0) 0xFE && eqb (get_or bytes 1 0) 0xFF) (Some (UTF_16BE, 2))
+      None))
+
+-- The crate's `decode`: a byte order mark decides the encoding, and is left out.
+abbrev pub decode : (encoding : ℕ) → List ℕ → (List ℕ × Bool) × ℕ
+decode encoding bytes =
+    elim (bom bytes) [
+      | None ↦ (decode_without_bom encoding bytes, encoding)
+      | Some found ↦ (decode_without_bom found.0 (drop found.1 bytes), found.0)
+    ]
+
+-- The crate's `decode_with_bom_removal`: a byte order mark of this encoding is left out, and no other.
+abbrev pub decode_with_bom_removal : (encoding : ℕ) → List ℕ → List ℕ × Bool
+decode_with_bom_removal encoding bytes =
+    elim (bom bytes) [
+      | None ↦ decode_without_bom encoding bytes
+      | Some found ↦ cond (eqb found.0 encoding) (decode_without_bom encoding (drop found.1 bytes))
+          (decode_without_bom encoding bytes)
+    ]
+
+-- ---- Encoding
+
+-- The decimal digits of a number below 10^7, in ASCII, with no zeros in front.
+abbrev pub digits_from : (fuel n : ℕ) → List ℕ
+digits_from zero _ = []
+digits_from (suc fuel) n = cond (ltb n 10) [ 0x30 + n ] (digits_from fuel (n / 10) ++ [ 0x30 + n % 10 ])
+
+-- A numeric character reference of HTML, which stands for a character that the encoding doesn't have.
+abbrev pub reference : (c : ℕ) → List ℕ
+reference c = 0x26 ∷ 0x23 ∷ (digits_from 7 c ++ [ 0x3B ])
+
+-- The first byte from 0x80 + i on, of at most `fuel`, whose character is this one, as an offset from 0x80.
+abbrev pub search_from : (encoding c i fuel : ℕ) → Option ℕ
+search_from _ _ _ zero = None
+search_from encoding c i (suc fuel) =
+    cond (eqb (high_char encoding (0x80 + i)) c) (Some i) (search_from encoding c (suc i) fuel)
+
+abbrev pub encode_single_char : (encoding c : ℕ) → List ℕ × Bool
+encode_single_char encoding c =
+    cond (ltb c 0x80) ([ c ], false)
+      (elim (search_from encoding c 0 128) [ None ↦ (reference c, true) | Some i ↦ ([ 0x80 + i ], false) ])
+
+abbrev pub encode_user_defined_char : (c : ℕ) → List ℕ × Bool
+encode_user_defined_char c =
+    cond (ltb c 0x80) ([ c ], false) (cond (leb 0xF780 c && leb c 0xF7FF) ([ c - 0xF700 ], false) (reference c, true))
+
+abbrev pub encode_with : (one : ℕ → List ℕ × Bool) → List ℕ → List ℕ × Bool
+encode_with _ [] = ([], false)
+encode_with one (c ∷ rest) = then (one c) (encode_with one rest)
+
+-- The crate's `encode`, of the characters of a text, with the bytes of that text for UTF-8: the bytes, the encoding
+-- that they are in, and whether a character had to be written as a reference.
+abbrev pub encode : (encoding : ℕ) (characters text : List ℕ) → (List ℕ × Bool) × ℕ
+encode encoding characters text =
+    cond (eqb (output_encoding encoding) UTF_8) ((text, false), UTF_8)
+      (cond (eqb encoding X_USER_DEFINED) (encode_with encode_user_defined_char characters, encoding)
+        (cond (ltb encoding encodings) (encode_with (encode_single_char encoding) characters, encoding) (([], false), encoding)))

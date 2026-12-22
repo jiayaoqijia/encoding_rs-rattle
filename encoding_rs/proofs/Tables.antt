@@ -1,0 +1,51 @@
+-- Copyright 2026 The encoding_rs-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The tables of the code are those of the definition.
+from RattleGenerated.Prelude use ThisTarget
+mod Tables {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Rattle.encoding_rs.crate.contracts {𝓁} use
+    tables-LABEL_BYTES-value, tables-LABEL_ENCODINGS-value, tables-LABEL_STARTS-value, tables-SINGLES-value
+from Rattle.encoding_rs.specs.Data use labels, singles
+from Rattle.encoding_rs.specs use find_label, label_at, same_bytes
+from Rattle.core.specs.Sequences.Slice use between
+from native.Bool use eqb
+from native.List use get_or, length
+from std.Bool use Bool, ◌&&◌
+from std.List use []
+from RattleGenerated.Prelude use None, Option
+from Prim.Native.Nat use suc, ℕ, ◌+◌
+from Rattle.encoding_rs.crate.proofs.Lemmas use every, no_surrogates
+from std.Bool use true
+from std.Path use refl, ◌≡◌
+
+pub singles_are : tables-SINGLES-value ≡ singles
+unfolding singles
+singles_are = refl
+
+pub singles_scalar : no_surrogates singles ≡ true
+unfolding singles no_surrogates
+singles_scalar = refl
+
+-- The start of the label of this number in the code's table.
+abbrev pub start_of : ℕ → ℕ
+start_of i = get_or tables-LABEL_STARTS-value i 0
+
+-- That label in the code's table is the one in the definition, and names the same encoding.
+abbrev pub label_holds : ℕ → Bool
+label_holds i =
+    same_bytes (label_at i).0 (between tables-LABEL_BYTES-value (start_of i) (start_of (suc i)))
+    && eqb (label_at i).1 (get_or tables-LABEL_ENCODINGS-value i 0)
+
+pub labels_hold : every label_holds 190 ≡ true
+unfolding every label_holds start_of labels
+labels_hold = refl
+
+pub labels_length : length labels ≡ 190
+unfolding labels
+labels_length = refl
+
+pub no_empty_label : find_label [] labels ≡ None
+unfolding labels
+no_empty_label = refl

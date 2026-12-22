@@ -1,0 +1,117 @@
+-- Copyright 2026 The encoding_rs-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What each loop keeps: what is written so far, followed by what the rest of the input gives, is what the whole input
+-- gives.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use None, Some
+from Rattle.core.specs.Text.Characters use characters_of
+from Rattle.core.specs.Text.Utf8 use AreScalars, encode_all
+use Rattle.encoding_rs.crate.given {𝓁} as asked_for
+use Rattle.encoding_rs.specs as specs
+from Rattle.encoding_rs.specs.Data use labels
+from native.List use drop, length, take
+from std.Bool use false, true, ◌||◌
+from std.List use List, map, reverse, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub decode_single : asked_for.decode_single-given
+decode_single = record {
+  loop-b = λ now.
+    (encode_all (specs.decode_single now.encoding now.bytes.now).0 ≡ now.out ++ encode_all (specs.decode_single now.encoding now.b-iterator).0)
+    × ((specs.decode_single now.encoding now.bytes.now).1 ≡ (now.errors || (specs.decode_single now.encoding now.b-iterator).1));
+}
+
+abbrev pub decode_user_defined : asked_for.decode_user_defined-given
+decode_user_defined = record {
+  loop-b = λ now.
+    encode_all (specs.decode_user_defined now.bytes.now).0 ≡ now.out ++ encode_all (specs.decode_user_defined now.b-iterator).0;
+}
+
+abbrev pub decode_utf8 : asked_for.decode_utf8-given
+decode_utf8 = record {
+  loop-b = λ now.
+    specs.Valid now.state
+    × (encode_all (specs.utf8_from specs.fresh now.bytes.now).0 ≡ now.out ++ encode_all (specs.utf8_from now.state now.b-iterator).0)
+    × ((specs.utf8_from specs.fresh now.bytes.now).1 ≡ (now.errors || (specs.utf8_from now.state now.b-iterator).1));
+}
+
+abbrev pub decode_utf16 : asked_for.decode_utf16-given
+decode_utf16 = record {
+  loop-i = λ now.
+    (now.i ≤ length now.bytes.now)
+    × ((s : ℕ) → now.lead ≡ Some s → 0xD800 ≤ s × s ≤ 0xDBFF)
+    × (encode_all (specs.utf16_from now.big None now.bytes.now).0
+        ≡ now.out ++ encode_all (specs.utf16_from now.big now.lead (drop now.i now.bytes.now)).0)
+    × ((specs.utf16_from now.big None now.bytes.now).1 ≡ (now.errors || (specs.utf16_from now.big now.lead (drop now.i now.bytes.now)).1));
+  loop-i-measure = λ now. length now.bytes - now.i;
+}
+
+abbrev pub index_of : asked_for.index_of-given
+index_of = record {
+  loop-i = λ now.
+    (now.i ≤ 128) × (specs.search_from now.encoding now.c 0 128 ≡ specs.search_from now.encoding now.c now.i (128 - now.i));
+  loop-i-measure = λ now. 128 - now.i;
+}
+
+abbrev pub encode_single : asked_for.encode_single-given
+encode_single = record {
+  loop-c = λ now.
+    (left : List ℕ) × AreScalars left × (now.c-iterator ≡ encode_all left)
+    × ((specs.encode_with (specs.encode_single_char now.encoding) (characters_of now.text.now)).0
+        ≡ now.out ++ (specs.encode_with (specs.encode_single_char now.encoding) left).0)
+    × ((specs.encode_with (specs.encode_single_char now.encoding) (characters_of now.text.now)).1
+        ≡ (now.errors || (specs.encode_with (specs.encode_single_char now.encoding) left).1));
+}
+
+abbrev pub encode_user_defined : asked_for.encode_user_defined-given
+encode_user_defined = record {
+  loop-c = λ now.
+    (left : List ℕ) × AreScalars left × (now.c-iterator ≡ encode_all left)
+    × ((specs.encode_with specs.encode_user_defined_char (characters_of now.text.now)).0
+        ≡ now.out ++ (specs.encode_with specs.encode_user_defined_char left).0)
+    × ((specs.encode_with specs.encode_user_defined_char (characters_of now.text.now)).1
+        ≡ (now.errors || (specs.encode_with specs.encode_user_defined_char left).1));
+}
+
+abbrev pub leading : asked_for.leading-given
+leading = record {
+  loop-b = λ now.
+    (specs.leading now.bytes.now ≡ now.count + specs.leading now.b-iterator)
+    × (now.count + length now.b-iterator ≡ length now.bytes.now);
+}
+
+abbrev pub trailing : asked_for.trailing-given
+trailing = record {
+  loop-count = λ now.
+    (now.count ≤ length now.bytes.now)
+    × (specs.trailing_at now.bytes.now (length now.bytes.now) ≡ now.count + specs.trailing_at now.bytes.now (length now.bytes.now - now.count));
+  loop-count-measure = λ now. length now.bytes - now.count;
+}
+
+abbrev pub same : asked_for.same-given
+same = record {
+  loop-i = λ now.
+    (now.i ≤ length now.a.now) × (length now.a.now ≡ length now.b.now)
+    × (specs.same_bytes now.a.now now.b.now ≡ specs.same_bytes (drop now.i now.a.now) (drop now.i now.b.now));
+  loop-i-measure = λ now. length now.a - now.i;
+}
+
+abbrev pub lowered : asked_for.lowered-given
+lowered = record {
+  loop-b = λ now. map specs.lower now.key.now ≡ now.out ++ map specs.lower now.b-iterator;
+}
+
+abbrev pub label_id : asked_for.label_id-given
+label_id = record {
+  loop-i = λ now.
+    (now.i ≤ 190) × (now.key ≡ map specs.lower (specs.trim now.label.now))
+    × (specs.find_label now.key labels ≡ specs.find_label now.key (drop now.i labels));
+  loop-i-measure = λ now. 190 - now.i;
+}
+
+abbrev pub push_digits-size : asked_for.push_digits-size-type
+push_digits-size n fuel out = fuel
