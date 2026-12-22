@@ -92,6 +92,9 @@ fn random_text(random: &mut Random, table: &[char]) -> String {
 
 fn main() {
     let path = std::env::args().nth(1).expect("name the file to write");
+    if let Some(folder) = std::path::Path::new(&path).parent() {
+        std::fs::create_dir_all(folder).expect("can't make the folder");
+    }
     let mut out = std::io::BufWriter::new(std::fs::File::create(&path).expect("can't write the file"));
     let mut random = Random(0x9e37_79b9_7f4a_7c15);
     let mut lines = 0u64;
