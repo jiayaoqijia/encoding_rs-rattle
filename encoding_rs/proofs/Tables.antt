@@ -6,17 +6,18 @@ from RattleGenerated.Prelude use ThisTarget
 mod Tables {𝓁} ⦃this_target : ThisTarget⦄ where
 
 from Rattle.encoding_rs.crate.contracts {𝓁} use
+    tables-EUC_KR_INDEX_0-value, tables-EUC_KR_INDEX_1-value, tables-EUC_KR_INDEX_2-value, tables-GB18030_INDEX_0-value, tables-GB18030_INDEX_1-value, tables-GB18030_INDEX_2-value, tables-BIG5_INDEX_0-value, tables-BIG5_INDEX_1-value, tables-BIG5_INDEX_2-value, tables-JIS0208_INDEX_0-value, tables-JIS0208_INDEX_1-value, tables-JIS0212_INDEX_0-value, tables-JIS0212_INDEX_1-value, tables-RANGE_POINTERS-value, tables-RANGE_CODES-value, tables-KATAKANA_INDEX-value,
     tables-LABEL_BYTES-value, tables-LABEL_ENCODINGS-value, tables-LABEL_STARTS-value, tables-SINGLES-value
-from Rattle.encoding_rs.specs.Data use labels, singles
+from Rattle.encoding_rs.specs.Data use katakana_index, labels, singles, range_pointers, range_codes, euc_kr_index, gb18030_index, big5_index, jis0208_index, jis0212_index, euc_kr_index_0, euc_kr_index_1, euc_kr_index_2, gb18030_index_0, gb18030_index_1, gb18030_index_2, big5_index_0, big5_index_1, big5_index_2, jis0208_index_0, jis0208_index_1, jis0212_index_0, jis0212_index_1
 from Rattle.encoding_rs.specs use find_label, label_at, same_bytes
 from Rattle.core.specs.Sequences.Slice use between
 from native.Bool use eqb
 from native.List use get_or, length
 from std.Bool use Bool, ◌&&◌
-from std.List use []
+from std.List use [], ◌++◌
 from RattleGenerated.Prelude use None, Option
 from Prim.Native.Nat use suc, ℕ, ◌+◌
-from Rattle.encoding_rs.crate.proofs.Lemmas use every, no_surrogates
+from Rattle.encoding_rs.crate.proofs.Lemmas use below_all, every, no_surrogates, scalars_only
 from std.Bool use true
 from std.Path use refl, ◌≡◌
 
@@ -38,14 +39,203 @@ label_holds i =
     same_bytes (label_at i).0 (between tables-LABEL_BYTES-value (start_of i) (start_of (suc i)))
     && eqb (label_at i).1 (get_or tables-LABEL_ENCODINGS-value i 0)
 
-pub labels_hold : every label_holds 190 ≡ true
+pub labels_hold : every label_holds 228 ≡ true
 unfolding every label_holds start_of labels
 labels_hold = refl
 
-pub labels_length : length labels ≡ 190
+pub labels_length : length labels ≡ 228
 unfolding labels
 labels_length = refl
 
 pub no_empty_label : find_label [] labels ≡ None
 unfolding labels
 no_empty_label = refl
+
+pub euc_kr_are_0 : tables-EUC_KR_INDEX_0-value ≡ euc_kr_index_0
+unfolding euc_kr_index_0
+euc_kr_are_0 = refl
+
+pub euc_kr_length_0 : length euc_kr_index_0 ≡ 8000
+unfolding euc_kr_index_0
+euc_kr_length_0 = refl
+
+pub euc_kr_are_1 : tables-EUC_KR_INDEX_1-value ≡ euc_kr_index_1
+unfolding euc_kr_index_1
+euc_kr_are_1 = refl
+
+pub euc_kr_length_1 : length euc_kr_index_1 ≡ 8000
+unfolding euc_kr_index_1
+euc_kr_length_1 = refl
+
+pub euc_kr_are_2 : tables-EUC_KR_INDEX_2-value ≡ euc_kr_index_2
+unfolding euc_kr_index_2
+euc_kr_are_2 = refl
+
+pub euc_kr_length_2 : length euc_kr_index_2 ≡ 7750
+unfolding euc_kr_index_2
+euc_kr_length_2 = refl
+
+
+pub euc_kr_scalars : scalars_only euc_kr_index ≡ true
+unfolding scalars_only euc_kr_index euc_kr_index_0 euc_kr_index_1 euc_kr_index_2
+euc_kr_scalars = refl
+
+pub euc_kr_length : length euc_kr_index ≡ 23750
+unfolding euc_kr_index euc_kr_index_0 euc_kr_index_1 euc_kr_index_2
+euc_kr_length = refl
+
+pub gb18030_are_0 : tables-GB18030_INDEX_0-value ≡ gb18030_index_0
+unfolding gb18030_index_0
+gb18030_are_0 = refl
+
+pub gb18030_length_0 : length gb18030_index_0 ≡ 8000
+unfolding gb18030_index_0
+gb18030_length_0 = refl
+
+pub gb18030_are_1 : tables-GB18030_INDEX_1-value ≡ gb18030_index_1
+unfolding gb18030_index_1
+gb18030_are_1 = refl
+
+pub gb18030_length_1 : length gb18030_index_1 ≡ 8000
+unfolding gb18030_index_1
+gb18030_length_1 = refl
+
+pub gb18030_are_2 : tables-GB18030_INDEX_2-value ≡ gb18030_index_2
+unfolding gb18030_index_2
+gb18030_are_2 = refl
+
+pub gb18030_length_2 : length gb18030_index_2 ≡ 7940
+unfolding gb18030_index_2
+gb18030_length_2 = refl
+
+
+pub gb18030_scalars : scalars_only gb18030_index ≡ true
+unfolding scalars_only gb18030_index gb18030_index_0 gb18030_index_1 gb18030_index_2
+gb18030_scalars = refl
+
+pub gb18030_length : length gb18030_index ≡ 23940
+unfolding gb18030_index gb18030_index_0 gb18030_index_1 gb18030_index_2
+gb18030_length = refl
+
+pub big5_are_0 : tables-BIG5_INDEX_0-value ≡ big5_index_0
+unfolding big5_index_0
+big5_are_0 = refl
+
+pub big5_length_0 : length big5_index_0 ≡ 8000
+unfolding big5_index_0
+big5_length_0 = refl
+
+pub big5_are_1 : tables-BIG5_INDEX_1-value ≡ big5_index_1
+unfolding big5_index_1
+big5_are_1 = refl
+
+pub big5_length_1 : length big5_index_1 ≡ 8000
+unfolding big5_index_1
+big5_length_1 = refl
+
+pub big5_are_2 : tables-BIG5_INDEX_2-value ≡ big5_index_2
+unfolding big5_index_2
+big5_are_2 = refl
+
+pub big5_length_2 : length big5_index_2 ≡ 3782
+unfolding big5_index_2
+big5_length_2 = refl
+
+
+pub big5_scalars : scalars_only big5_index ≡ true
+unfolding scalars_only big5_index big5_index_0 big5_index_1 big5_index_2
+big5_scalars = refl
+
+pub big5_length : length big5_index ≡ 19782
+unfolding big5_index big5_index_0 big5_index_1 big5_index_2
+big5_length = refl
+
+pub jis0208_are_0 : tables-JIS0208_INDEX_0-value ≡ jis0208_index_0
+unfolding jis0208_index_0
+jis0208_are_0 = refl
+
+pub jis0208_length_0 : length jis0208_index_0 ≡ 8000
+unfolding jis0208_index_0
+jis0208_length_0 = refl
+
+pub jis0208_are_1 : tables-JIS0208_INDEX_1-value ≡ jis0208_index_1
+unfolding jis0208_index_1
+jis0208_are_1 = refl
+
+pub jis0208_length_1 : length jis0208_index_1 ≡ 3280
+unfolding jis0208_index_1
+jis0208_length_1 = refl
+
+
+pub jis0208_scalars : scalars_only jis0208_index ≡ true
+unfolding scalars_only jis0208_index jis0208_index_0 jis0208_index_1
+jis0208_scalars = refl
+
+pub jis0208_length : length jis0208_index ≡ 11280
+unfolding jis0208_index jis0208_index_0 jis0208_index_1
+jis0208_length = refl
+
+pub jis0212_are_0 : tables-JIS0212_INDEX_0-value ≡ jis0212_index_0
+unfolding jis0212_index_0
+jis0212_are_0 = refl
+
+pub jis0212_length_0 : length jis0212_index_0 ≡ 8000
+unfolding jis0212_index_0
+jis0212_length_0 = refl
+
+pub jis0212_are_1 : tables-JIS0212_INDEX_1-value ≡ jis0212_index_1
+unfolding jis0212_index_1
+jis0212_are_1 = refl
+
+pub jis0212_length_1 : length jis0212_index_1 ≡ 836
+unfolding jis0212_index_1
+jis0212_length_1 = refl
+
+
+pub jis0212_scalars : scalars_only jis0212_index ≡ true
+unfolding scalars_only jis0212_index jis0212_index_0 jis0212_index_1
+jis0212_scalars = refl
+
+pub jis0212_length : length jis0212_index ≡ 8836
+unfolding jis0212_index jis0212_index_0 jis0212_index_1
+jis0212_length = refl
+
+pub range_pointers_are : tables-RANGE_POINTERS-value ≡ range_pointers
+unfolding range_pointers
+range_pointers_are = refl
+
+pub range_codes_are : tables-RANGE_CODES-value ≡ range_codes
+unfolding range_codes
+range_codes_are = refl
+
+pub euc_kr_parts : euc_kr_index ≡ euc_kr_index_0 ++ (euc_kr_index_1 ++ euc_kr_index_2)
+unfolding euc_kr_index
+euc_kr_parts = refl
+
+pub gb18030_parts : gb18030_index ≡ gb18030_index_0 ++ (gb18030_index_1 ++ gb18030_index_2)
+unfolding gb18030_index
+gb18030_parts = refl
+
+pub big5_parts : big5_index ≡ big5_index_0 ++ (big5_index_1 ++ big5_index_2)
+unfolding big5_index
+big5_parts = refl
+
+pub jis0208_parts : jis0208_index ≡ jis0208_index_0 ++ jis0208_index_1
+unfolding jis0208_index
+jis0208_parts = refl
+
+pub jis0212_parts : jis0212_index ≡ jis0212_index_0 ++ jis0212_index_1
+unfolding jis0212_index
+jis0212_parts = refl
+
+pub range_pointers_below : below_all 39420 range_pointers ≡ true
+unfolding below_all range_pointers
+range_pointers_below = refl
+
+pub katakana_are : tables-KATAKANA_INDEX-value ≡ katakana_index
+unfolding katakana_index
+katakana_are = refl
+
+pub katakana_length : length katakana_index ≡ 63
+unfolding katakana_index
+katakana_length = refl

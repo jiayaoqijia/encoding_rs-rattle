@@ -104,6 +104,27 @@ pub const X_MAC_CYRILLIC: Encoding = Encoding { id: 31 };
 /// The encoding ISO-8859-8-I.
 pub const ISO_8859_8_I: Encoding = Encoding { id: 32 };
 
+/// The encoding GBK.
+pub const GBK: Encoding = Encoding { id: 33 };
+
+/// The encoding gb18030.
+pub const GB18030: Encoding = Encoding { id: 34 };
+
+/// The encoding Big5.
+pub const BIG5: Encoding = Encoding { id: 35 };
+
+/// The encoding EUC-JP.
+pub const EUC_JP: Encoding = Encoding { id: 36 };
+
+/// The encoding ISO-2022-JP.
+pub const ISO_2022_JP: Encoding = Encoding { id: 37 };
+
+/// The encoding Shift_JIS.
+pub const SHIFT_JIS: Encoding = Encoding { id: 38 };
+
+/// The encoding EUC-KR.
+pub const EUC_KR: Encoding = Encoding { id: 39 };
+
 /// The name of an encoding.
 pub(crate) fn name_of(id: u8) -> &'static str
     ensures { result.now ≡ specs.name id }
@@ -142,6 +163,13 @@ pub(crate) fn name_of(id: u8) -> &'static str
         30 => "windows-1258",
         31 => "x-mac-cyrillic",
         32 => "ISO-8859-8-I",
+        33 => "GBK",
+        34 => "gb18030",
+        35 => "Big5",
+        36 => "EUC-JP",
+        37 => "ISO-2022-JP",
+        38 => "Shift_JIS",
+        39 => "EUC-KR",
         _ => "",
     }
 }

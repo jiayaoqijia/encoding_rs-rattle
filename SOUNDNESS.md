@@ -5,14 +5,10 @@ and what they leave open. Rattle's own [threat
 model](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md)
 has the details.
 
-> [!NOTE]
-> Seven encodings of the crate are not here at all: Shift_JIS, EUC-JP, ISO-2022-JP, EUC-KR, GBK, gb18030 and Big5.
-> Nothing is proved or tested about them, and their labels give `None`.
-
 ## What is proved
 
 **Each of the three ways of decoding gives exactly the text and the error flag that the definition says**, for each of
-the 33 encodings and every list of bytes: `decode`, which also gives the encoding that a byte order mark chose,
+the 40 encodings and every list of bytes: `decode`, which also gives the encoding that a byte order mark chose,
 `decode_with_bom_removal` and `decode_without_bom_handling`. The text is the UTF-8 of the definition's list of
 characters. The contracts are in [`encoding_rs/src/lib.rt`](encoding_rs/src/lib.rt), and the definition is in
 [`encoding_rs/specs/Lib.antt`](encoding_rs/specs/Lib.antt), with the tables in
@@ -23,7 +19,8 @@ every text.
 
 **`for_label` gives the definition's answer for every label**, and `name` and `output_encoding` too.
 
-**The tables of the code are those of the definition**, and have no surrogate. That is computed in
+**The tables of the code are those of the definition**, and have no surrogate. The East Asian indexes are kept in
+pieces in the code, and each piece is computed to be the definition's. That is computed in
 [`encoding_rs/proofs/Tables.antt`](encoding_rs/proofs/Tables.antt).
 
 **They never panic, and always end.**
@@ -41,10 +38,9 @@ A program of yours that uses the library needs its own build, and gets its own p
 
 | Question | What there is instead |
 |:--|:--|
-| Are the tables and the labels the crate's? | [`tools/generate.py`](tools/generate.py) writes them from the crate's `src/data.rs` and `src/lib.rs`, and the vector test compares every byte of every encoding |
-| Are the definition's decoders the Encoding Standard's? | They were written from its algorithms, step by step, and the vector test compares 4,215,267 decodings and 1,439,658 encodings with the crate |
+| Are the tables and the labels the crate's? | [`tools/generate.py`](tools/generate.py) writes them from the crate's `src/data.rs` and `src/lib.rs`, and the East Asian indexes from what the crate decodes for each pointer; the vector test compares every byte and every pair of bytes of every encoding |
+| Are the definition's decoders the Encoding Standard's? | They were written from its algorithms, step by step, and the vector test compares 10,216,920 decodings and 2,659,744 encodings with the crate |
 | Is it what a browser does? | Only as far as the browser follows the standard, as Firefox does with the crate |
-| The East Asian encodings | Nothing: they are missing |
 | Is it fast? | [Benchmarks](README.md#benchmarks), and nothing is proved |
 | Does the time depend on the data? | Yes, on the bytes and the characters |
 | Can a program run out of memory or stack? | Nothing. Either one ends the program, and the theorem allows that |

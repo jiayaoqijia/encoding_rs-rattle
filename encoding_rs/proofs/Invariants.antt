@@ -6,7 +6,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 from RattleGenerated.Prelude use None, Some
 from Rattle.core.specs.Text.Characters use characters_of
 from Rattle.core.specs.Text.Utf8 use AreScalars, encode_all
@@ -130,10 +130,71 @@ lowered = record {
 abbrev pub label_id : asked_for.label_id-given
 label_id = record {
   loop-i = λ now.
-    (now.i ≤ 190) × (now.key ≡ map specs.lower (specs.trim now.label.now))
+    (now.i ≤ 228) × (now.key ≡ map specs.lower (specs.trim now.label.now))
     × (specs.find_label now.key labels ≡ specs.find_label now.key (drop now.i labels));
-  loop-i-measure = λ now. 190 - now.i;
+  loop-i-measure = λ now. 228 - now.i;
 }
 
 abbrev pub push_digits-size : asked_for.push_digits-size-type
 push_digits-size n fuel out = fuel
+
+abbrev pub gb_four : asked_for.gb_four-given
+gb_four = record {
+  loop-i = λ now.
+    (now.i ≤ 206) × (now.best < 2 ^ 33)
+    × (specs.range_from 0 206 now.p 0 ≡ specs.range_from now.i (206 - now.i) now.p now.best);
+  loop-i-measure = λ now. 206 - now.i;
+}
+
+abbrev pub decode_east : asked_for.decode_east-given
+decode_east = record {
+  loop-b = λ now.
+    (encode_all (specs.decode_east now.encoding now.bytes.now).0
+        ≡ now.out ++ encode_all (specs.east_from now.encoding now.state now.b-iterator).0)
+    × ((specs.decode_east now.encoding now.bytes.now).1
+        ≡ (now.errors || (specs.east_from now.encoding now.state now.b-iterator).1));
+}
+
+abbrev pub first_in : asked_for.first_in-given
+first_in = record {
+  loop-i = λ now.
+    (now.start ≤ now.i) × (now.i ≤ now.end) × (now.end ≡ now.start + now.fuel)
+    × (specs.first_at (specs.table_of now.table) now.c now.start now.fuel
+        ≡ specs.first_at (specs.table_of now.table) now.c now.i (now.end - now.i));
+  loop-i-measure = λ now. now.end - now.i;
+}
+
+abbrev pub last_in : asked_for.last_in-given
+last_in = record {
+  loop-i = λ now.
+    (now.i ≤ now.end) × (specs.last_at (specs.table_of now.table) now.c now.end ≡ specs.last_at (specs.table_of now.table) now.c now.i);
+  loop-i-measure = λ now. now.i;
+}
+
+abbrev pub gb_pointer : asked_for.gb_pointer-given
+gb_pointer = record {
+  loop-i = λ now.
+    (now.i ≤ 206) × (now.best < 39420 + 65536)
+    × (specs.range_pointer_from 0 206 now.c 0 ≡ specs.range_pointer_from now.i (206 - now.i) now.c now.best);
+  loop-i-measure = λ now. 206 - now.i;
+}
+
+abbrev pub encode_east : asked_for.encode_east-given
+encode_east = record {
+  loop-c = λ now.
+    (left : List ℕ) × AreScalars left × (now.c-iterator ≡ encode_all left)
+    × ((specs.encode_with (specs.east_char now.encoding) (characters_of now.text.now)).0
+        ≡ now.out ++ (specs.encode_with (specs.east_char now.encoding) left).0)
+    × ((specs.encode_with (specs.east_char now.encoding) (characters_of now.text.now)).1
+        ≡ (now.errors || (specs.encode_with (specs.east_char now.encoding) left).1));
+}
+
+abbrev pub encode_iso2022 : asked_for.encode_iso2022-given
+encode_iso2022 = record {
+  loop-c = λ now.
+    (left : List ℕ) × AreScalars left × (now.c-iterator ≡ encode_all left)
+    × ((specs.encode_iso 0 (characters_of now.text.now)).0
+        ≡ now.out ++ (specs.encode_iso now.state left).0)
+    × ((specs.encode_iso 0 (characters_of now.text.now)).1
+        ≡ (now.errors || (specs.encode_iso now.state left).1));
+}

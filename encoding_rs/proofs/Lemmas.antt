@@ -3,7 +3,7 @@
 
 -- Facts about UTF-8 and lists that the proofs of the decoders use.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from RattleGenerated.Prelude use None, Option, Some
 from Rattle.core.specs.Text.Utf8 use IsScalar, encode, encode_all
 from Rattle.encoding_rs.specs use same_bytes, bom, high_char, search_from, utf16_from, decode_user_defined, is_space, leading, scalar_or_fffd, trailing_at
@@ -12,7 +12,7 @@ from std.Logic use inl, inr, ◌⊎◌
 from native.Bool use leb, ltb
 from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub encode_all-append : (xs ys : List ℕ) → encode_all (xs ++ ys) ≡ encode_all xs ++ encode_all ys
 encode_all-append [] ys = refl
@@ -198,3 +198,51 @@ every_at p (suc n) i all under =
       | inl same ↦ rw same (grind (all))
       | inr below ↦ every_at p n i (grind (all)) below
     ]
+
+-- No entry of the list is a surrogate, and each is below 0x110000.
+unfoldable pub scalars_only : List ℕ → Bool
+scalars_only [] = true
+scalars_only (x ∷ xs) = not (leb 0xD800 x && leb x 0xDFFF) && ltb x 0x110000 && scalars_only xs
+
+pub kept_in : (xs : List ℕ) (i : ℕ) → scalars_only xs ≡ true → scalar_or_fffd (get_or xs i 0) ≡ get_or xs i 0
+unfolding scalars_only
+kept_in [] _ _ = refl
+kept_in (x ∷ _) zero checked = grind
+kept_in (x ∷ xs) (suc i) checked = kept_in xs i grind
+
+-- What a lookup in a table of the code gives, inside the table and past it.
+pub looked_in : (code table : List ℕ) (p v r : ℕ) → code ≡ table → scalars_only table ≡ true
+    → get_elem? code p ≡ Some v → r ≡ v → (r ≡ get_or table p 0) × (scalar_or_fffd r ≡ r)
+looked_in code table p v r same checked found is =
+    let at : r ≡ get_or table p 0 = is ∙ sym (got table p 0 v (subst (λ t. get_elem? t p ≡ Some v) same found)) in
+    (at, ap scalar_or_fffd at ∙ kept_in table p checked ∙ sym at)
+
+pub looked_past : (table : List ℕ) (n p r : ℕ) → length table ≡ n → n ≤ p → r ≡ 0
+    → (r ≡ get_or table p 0) × (scalar_or_fffd r ≡ r)
+looked_past table n p r len beyond is =
+    (is ∙ sym (past_end table p (omega (len, beyond))), ap scalar_or_fffd is ∙ grind ∙ sym is)
+
+-- A lookup in a table that is kept in two pieces.
+pub or_front : (xs ys : List ℕ) (p : ℕ) → p < length xs → get_or (xs ++ ys) p 0 ≡ get_or xs p 0
+or_front [] _ _ short = absurd (omega short)
+or_front (x ∷ xs) ys zero _ = refl
+or_front (x ∷ xs) ys (suc p) short = or_front xs ys p (omega short)
+
+pub or_back : (xs ys : List ℕ) (p n q : ℕ) → length xs ≡ n → n ≤ p → q ≡ p - n → get_or (xs ++ ys) p 0 ≡ get_or ys q 0
+or_back [] ys p n q len _ at = ap (λ k. get_or ys k 0) (omega (len, at))
+or_back (x ∷ xs) ys zero n q len long _ = absurd (omega (len, long))
+or_back (x ∷ xs) ys (suc p) n q len long at = or_back xs ys p (n - 1) q (omega len) (omega (len, long)) (omega (len, long, at))
+
+pub or_front3 : (a b c : List ℕ) (p : ℕ) → p < length a → get_or (a ++ (b ++ c)) p 0 ≡ get_or a p 0
+or_front3 a b c p short = or_front a (b ++ c) p short
+
+-- Every entry of the list is below `n`.
+unfoldable pub below_all : ℕ → List ℕ → Bool
+below_all _ [] = true
+below_all n (x ∷ xs) = ltb x n && below_all n xs
+
+pub below_at : (n : ℕ) (xs : List ℕ) (i v : ℕ) → below_all n xs ≡ true → get_elem? xs i ≡ Some v → v < n
+unfolding below_all
+below_at n [] i v _ found = absurd (cc found)
+below_at n (x ∷ xs) zero v all found = grind (all, found)
+below_at n (x ∷ xs) (suc i) v all found = below_at n xs i v (grind all) found

@@ -7,21 +7,21 @@
 <p align="center">
   <strong>The text encodings of the web, decoded and encoded as the Encoding Standard says, with proofs</strong>
   <br />
-  The Rust crate <a href="https://github.com/hsivonen/encoding_rs"><code>encoding_rs</code></a>, rewritten in <a href="https://github.com/anthropics/rattle">Rattle</a>, without its East Asian encodings
+  The Rust crate <a href="https://github.com/hsivonen/encoding_rs"><code>encoding_rs</code></a>, rewritten in <a href="https://github.com/anthropics/rattle">Rattle</a>
 </p>
 
 <p align="center">
   <a href="#formal-verification"><img src="https://img.shields.io/badge/proofs-machine--checked-brightgreen" alt="proofs: machine-checked" /></a>
   <img src="https://img.shields.io/badge/unsafe-none-brightgreen" alt="unsafe: none" />
   <img src="https://img.shields.io/badge/axioms-none-brightgreen" alt="axioms: none" />
-  <a href="#tests"><img src="https://img.shields.io/badge/tested%20against%20encoding__rs%200.8.44-5.7M%20cases-blue" alt="tested against encoding_rs 0.8.44: 5.7M cases" /></a>
+  <a href="#tests"><img src="https://img.shields.io/badge/tested%20against%20encoding__rs%200.8.44-12.9M%20cases-blue" alt="tested against encoding_rs 0.8.44: 12.9M cases" /></a>
   <a href="#security"><img src="https://img.shields.io/badge/status-research%2C%20unaudited-orange" alt="status: research, unaudited" /></a>
 </p>
 
 <p align="center">
   <a href="https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56"><img src="https://img.shields.io/badge/Rattle-3237c1496-blue?logo=anthropic&amp;logoColor=white" alt="Rattle: 3237c1496" /></a>
   <a href="https://github.com/hsivonen/encoding_rs"><img src="https://img.shields.io/badge/port%20of-encoding__rs-dea584?logo=rust&amp;logoColor=white" alt="port of: encoding_rs" /></a>
-  <img src="https://img.shields.io/badge/encodings-33%20of%2040-555555" alt="encodings: 33 of 40" />
+  <img src="https://img.shields.io/badge/encodings-40%20of%2040-brightgreen" alt="encodings: 40 of 40" />
   <img src="https://img.shields.io/badge/platform-x86--64%20Linux-555555?logo=linux&amp;logoColor=white" alt="platform: x86-64 Linux" />
   <a href="#use-it-with-an-ai-model"><img src="https://img.shields.io/badge/AI%20skill-included-d97757?logo=claude&amp;logoColor=white" alt="AI skill: included" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-a42e2b?logo=gnu&amp;logoColor=white" alt="license: GPL-3.0" /></a>
@@ -46,19 +46,20 @@
 > nobody has audited this code for security. The interface may change without notice.
 
 > [!NOTE]
-> **The seven East Asian encodings are missing**: Shift_JIS, EUC-JP, ISO-2022-JP, EUC-KR, GBK, gb18030 and Big5.
-> Their labels give `None`. The 33 others are here: UTF-8, UTF-16LE, UTF-16BE, replacement, x-user-defined and the 28
-> single-byte encodings. The functions give a `String` or a `Vec<u8>`, not a `Cow`, and there are no streaming
-> decoders and encoders.
+> All 40 encodings are here: UTF-8, UTF-16LE, UTF-16BE, replacement, x-user-defined, the 28 single-byte encodings, and
+> Shift_JIS, EUC-JP, ISO-2022-JP, EUC-KR, GBK, gb18030 and Big5. The functions give a `String` or a `Vec<u8>`, not a
+> `Cow`, and there are no streaming decoders and encoders. Encoding into an East Asian encoding searches its table one
+> entry at a time, so it is slow.
 
 A web page, an e-mail or an old file says which encoding its bytes are in, by a label such as `latin1` or
 `Shift_JIS`. The [Encoding Standard](https://encoding.spec.whatwg.org) of WHATWG says which encoding each of 228 labels
 names, how each encoding turns bytes into text, and what to do with bytes that are not valid. Browsers follow it, and
-Firefox does so with the Rust crate `encoding_rs`. This library answers as `encoding_rs` 0.8.44 does for 33 of its 40
+Firefox does so with the Rust crate `encoding_rs`. This library answers as `encoding_rs` 0.8.44 does for all 40 of its
 encodings. What `decode`, `encode` and `for_label` give is proved to be what a definition says, which follows the
 standard's own steps: the UTF-8 decoder with its bounds on the second byte, the UTF-16 decoder with its lead
-surrogate, the tables of the single-byte encodings, the byte order marks, and the numeric character references of HTML
-for characters that an encoding doesn't have.
+surrogate, the tables of the single-byte encodings, the decoders and encoders of the East Asian encodings with their
+indexes, the states of ISO-2022-JP and the four-byte ranges of gb18030, the byte order marks, and the numeric character
+references of HTML for characters that an encoding doesn't have.
 
 ```rust
 use encoding_rs::Encoding;
@@ -67,6 +68,8 @@ let latin = Encoding::for_label(b" Latin1 ").unwrap();          // windows-1252,
 let (text, used, errors) = latin.decode(b"caf\xe9 \x80");        // "café €", windows-1252, false
 let (text, _, errors) = encoding_rs::UTF_8.decode(b"\xef\xbb\xbfbad \xff");   // "bad \u{FFFD}", true
 let (bytes, used, errors) = latin.encode("5 € and ☃");          // b"5 \x80 and &#9731;", windows-1252, true
+let sjis = Encoding::for_label(b"shift_jis").unwrap();
+let (text, _, errors) = sjis.decode(b"\x93\xfa\x96\x7b");          // "日本", false
 ```
 
 | Claim | Basis |
@@ -75,19 +78,21 @@ let (bytes, used, errors) = latin.encode("5 € and ☃");          // b"5 \x80 
 | `encode` gives the bytes, the encoding and the error flag that the definition says, for every encoding and every text | **Proved**, with no exception |
 | `for_label` gives the encoding of the definition's list of labels, after trimming whitespace and lowering ASCII letters | **Proved**, with no exception |
 | `name` and `output_encoding` give what the definition says | **Proved** |
-| The tables of the 28 single-byte encodings and the 190 labels are those of the crate | [**Generated**](#the-definition-is-data) from the crate's source, and not proved |
+| The tables of the 28 single-byte encodings, the indexes of the East Asian ones and the 228 labels are those of the crate | [**Generated**](#the-definition-is-data) from the crate, and not proved |
 | The definition's decoders are the standard's | **Read** against it step by step, and **tested** |
-| All of it gives the same results as the Rust crate | **Tested**, on 4,215,267 decodings, 1,439,658 encodings and 25,016 labels |
-| English UTF-8, UTF-16LE and windows-1252 decode in under 2 times the Rust crate's time, windows-1252 encodes in 2.4 times, and Russian and Chinese UTF-8 decode in about 10 times | **Measured**, on one machine |
+| All of it gives the same results as the Rust crate | **Tested**, on 10,216,920 decodings, 2,659,744 encodings and 25,016 labels |
+| UTF-16LE and windows-1252 decode in under 1.5 times the Rust crate's time, English UTF-8 and Shift_JIS in about 3 times, and Russian and Chinese UTF-8 in about 9 times; windows-1252 encodes in 2.4 times, and Shift_JIS in about 24 times | **Measured**, on one machine |
 
 ## Features
 
-- **Proved for every input**: the decoders of UTF-8, UTF-16LE, UTF-16BE, replacement and x-user-defined, and of the
-  28 single-byte encodings, with the standard's handling of errors: one U+FFFD for each maximal bad sequence of UTF-8,
-  and for each lone surrogate or odd byte of UTF-16.
+- **Proved for every input**: the decoders of UTF-8, UTF-16LE, UTF-16BE, replacement and x-user-defined, of the 28
+  single-byte encodings, and of Shift_JIS, EUC-JP, ISO-2022-JP, EUC-KR, GBK, gb18030 and Big5, with the standard's
+  handling of errors: one U+FFFD for each maximal bad sequence of UTF-8, for each lone surrogate or odd byte of
+  UTF-16, and for each bad pair, escape or four-byte sequence of the East Asian encodings, with an ASCII byte after a
+  bad lead byte read again.
 - **Byte order marks**, as the crate's three ways of decoding treat them.
-- **Encoding into any of them**, with `&#NNNN;` for a character that the encoding doesn't have, and UTF-8 for UTF-16
-  and replacement, as the standard says.
+- **Encoding into any of them**, with `&#NNNN;` for a character that the encoding doesn't have, UTF-8 for UTF-16
+  and replacement, and the escapes of ISO-2022-JP, as the standard says.
 - **Labels** with whitespace around them and ASCII letters in either case.
 - **No `unsafe`.** Each index into a table is proved to be in it.
 
@@ -115,7 +120,7 @@ cd encoding_rs-rattle
 bazel build //...
 bazel run //example
 
-# Write what the Rust crate decodes and encodes for 5.7 million inputs, and compare them with the proved program's
+# Write what the Rust crate decodes and encodes for 12.9 million inputs, and compare them with the proved program's
 cargo run --release --manifest-path tests/oracle/Cargo.toml -- $PWD/tests/vectors/all.txt
 bazel run //tests/vector_test -- $PWD/tests/vectors/all.txt
 ```
@@ -163,7 +168,8 @@ decode_without_bom encoding bytes =
     (cond (eqb encoding UTF_16BE) (decode_utf16 true bytes)
     (cond (eqb encoding REPLACEMENT) (decode_replacement bytes)
     (cond (eqb encoding X_USER_DEFINED) (decode_user_defined bytes)
-    (cond (ltb encoding encodings) (decode_single encoding bytes) ([], false))))))
+    (cond (ltb encoding singles_end) (decode_single encoding bytes)
+    (cond (ltb encoding encodings) (decode_east encoding bytes) ([], false)))))))
 
 -- UTF-8: the bytes still needed, those seen, the bounds of the next, and the code point so far
 utf8_step (needed, seen, low, high, code) b =
@@ -190,7 +196,10 @@ for_label label = find_label (map lower (trim label)) labels
 and is read again as the start of the next. `scalar_or_fffd` is there because the code makes a `char`; the decoder
 never makes a surrogate or a number past U+10FFFF, and the proof shows that the code agrees with it either way. The
 UTF-16 decoder is the same kind of definition, over pairs of bytes and a lead surrogate. A single-byte encoding has a
-table of 128 characters for the bytes from 0x80 on, with 0 where there is none.
+table of 128 characters for the bytes from 0x80 on, with 0 where there is none. Each East Asian decoder is a step for
+each byte over a state of four numbers, such as the first three bytes of gb18030 or the mode of ISO-2022-JP, and a
+last step at the end; its index is a list of characters by pointer, and its encoder takes the first pointer of a
+character, as the standard says, except that Big5 takes the last for six characters.
 
 ```mermaid
 flowchart LR
@@ -219,8 +228,8 @@ flowchart LR
 
 Each inner function has a contract too: each decoder and its step, the search of a table, the digits of a reference,
 the trimming and lowering of a label. Nothing panics, and every call ends.
-[`encoding_rs/proofs/Tables.antt`](encoding_rs/proofs/Tables.antt) shows, by computing, that the tables have no
-surrogate and that every label in the code is the one in the definition. [`example`](example) turns old pages into
+[`encoding_rs/proofs/Tables.antt`](encoding_rs/proofs/Tables.antt) shows, by computing, that the code's tables are
+the definition's, that they have no surrogate, and that every label in the code is the one in the definition. [`example`](example) turns old pages into
 UTF-8, with a proof of what it gives.
 
 ### The definition is data
@@ -231,14 +240,19 @@ UTF-8, with a proof of what it gives.
 
 [`tools/generate.py`](tools/generate.py) reads the crate's `src/data.rs` and the labels and names in its `src/lib.rs`,
 and writes [`specs/Data.antt`](encoding_rs/specs/Data.antt), [`src/tables.rt`](encoding_rs/src/tables.rt) and
-[`src/encodings.rt`](encoding_rs/src/encodings.rt). The decoders were written from the standard's sections 4, 9, 10, 14
-and 15, which the crate's code follows. The vector test compares the whole program with the crate.
+[`src/encodings.rt`](encoding_rs/src/encodings.rt). The crate keeps the East Asian indexes in forms of its own, so
+their entries come from the crate itself: [`tests/oracle/src/bin/indexes.rs`](tests/oracle/src/bin/indexes.rs) decodes
+the bytes of each pointer with it and writes what it gets, and the script reads that file. The decoders were written
+from the standard's sections 4 and 9 to 15, which the crate's code follows. The vector test compares the whole
+program with the crate.
 
 ```bash
-python3 -I tools/generate.py CRATE --compare      # says whether the files here are what it would write
+cargo run --release --manifest-path tests/oracle/Cargo.toml --bin indexes -- INDEXES
+python3 -I tools/generate.py CRATE INDEXES --compare      # says whether the files here are what it would write
 ```
 
-where `CRATE` is the folder of the crate's source, 0.8.44.
+where `CRATE` is the folder of the crate's source, 0.8.44. The larger indexes are kept in pieces of 8,000 entries,
+since Rattle computes the value of a static of up to about 10,000.
 
 ### What the proofs rest on
 
@@ -265,17 +279,24 @@ Lines, without comments and blank ones:
 
 | | Code | Contracts and specification | Proofs |
 |:--|--:|--:|--:|
-| Tables, names and labels | 423 | 560 | 37 |
-| The rest | 530 | 272 | 1,311 |
+| Tables, names and labels | 6,383 | 6,578 | 176 |
+| The rest | 1,341 | 588 | 1,880 |
 
-The tables needed no proof by hand: the proof checker computes that each of the 3,584 characters is no surrogate,
-and that each of the 190 labels in the code's packed bytes is the definition's. What did need one is each loop's
+The tables needed no proof by hand: the proof checker computes that each of the 3,584 characters of the single-byte
+encodings and the 87,588 entries of the five East Asian indexes is no surrogate, that each piece of an index in the code
+is the definition's, and that each of the 228 labels in the code's packed bytes is the definition's. What did need one is each loop's
 link to the definition's recursion: a decoder that reads bytes by index, while the definition takes them off the
 front of a list, and the UTF-8 decoder's state, whose invariant `Valid` says that the code point so far fits in the
 bits of the bytes seen, so that the code never makes a `char` out of something too large. The search for a label runs
 over the packed bytes by index, and its proof joins each slice to the definition's list of labels.
 
-The fast paths took most of the proofs. A run of ASCII bytes is copied in one go, and its proof shows that the
+The East Asian encodings added about 550 lines of proof. Each lookup in an index splits on the piece that holds the
+pointer, the search of the four-byte ranges of gb18030 follows the definition's recursion over the 206 ranges, and
+each encoder's search of an index follows the definition's `first_at` one entry at a time. The decoders' steps and the
+encoders of single characters needed almost nothing by hand, once the searches were shut so that the tactic doesn't
+open a recursion over 23,940 entries.
+
+The fast paths took most of the other proofs. A run of ASCII bytes is copied in one go, and its proof shows that the
 definition, given those bytes one at a time, gives them back unchanged. A stretch of valid UTF-8 is copied in one go
 too, and its proof shows that the byte-at-a-time decoder, run over the bytes of any list of characters, gives that list
 and no error, so that the code may skip the decoder there. When encoding, a run of ASCII bytes at the front of the text
@@ -286,7 +307,7 @@ is the same number of characters, which the proof shows from the bytes of the fi
 ```mermaid
 flowchart LR
     label["label"] --> trim["<b>trim</b> and <b>lower</b>"]
-    trim --> find["<b>label_id</b><br/>190 labels, packed"]
+    trim --> find["<b>label_id</b><br/>228 labels, packed"]
     find --> enc["Encoding"]
     bytes["bytes"] --> bom{"byte order mark?"}
     enc --> bom
@@ -295,18 +316,22 @@ flowchart LR
     which -- "UTF-16" --> u16["pairs of bytes,<br/>and a lead surrogate"]
     which -- "single-byte" --> single["runs of ASCII, 32 bytes at a time,<br/>else <b>SINGLES</b>, 128 characters each"]
     which -- "x-user-defined, replacement" --> other["arithmetic"]
+    which -- "East Asian" --> east["a step for each byte,<br/>and the <b>indexes</b>"]
     u8 --> text["String"]
     u16 --> text
     single --> text
     other --> text
+    east --> text
     classDef look fill:#d0ebff,stroke:#1971c2,color:#1b1b1b
     classDef done fill:#d3f9d8,stroke:#2b8a3e,color:#1b1b1b
-    class find,single look
+    class find,single,east look
     class text done
 ```
 
 The 28 tables are one array of 3,584 numbers. To encode a character into a single-byte encoding, the code searches
-the encoding's 128 entries, where the crate has a faster reverse index.
+the encoding's 128 entries, where the crate has a faster reverse index. The East Asian decoders look a pair up in
+its index at once. Their encoders search the index from the front, up to 23,940 entries, where the crate has reverse
+tables and ranges; that is far slower for characters past ASCII, as the benchmarks show.
 
 The decoders and encoders take runs of ASCII 32 bytes at a time: `starts_ascii` compares 32 bytes with 0x80 in one
 AVX2 instruction, and `ascii_end` finds where the run ends. The run is then copied in one go, behind the same
@@ -317,7 +342,7 @@ copies that stretch, and runs the standard's algorithm only from the first byte 
 
 | Part | What it is |
 |:--|:--|
-| `struct Encoding` | One of the 33 encodings; `Copy` |
+| `struct Encoding` | One of the 40 encodings; `Copy` |
 | `UTF_8`, `WINDOWS_1252`, … | A constant for each of them, named as in the crate |
 | `Encoding::for_label(&[u8]) -> Option<Encoding>` | The encoding that a label names |
 | `name(self) -> &'static str`, `output_encoding(self) -> Encoding` | Its name as the standard writes it, and the encoding that `encode` writes |
@@ -331,7 +356,6 @@ changes. Here an `Encoding` is a small value, and the results are always new.
 
 ### What is missing
 
-- Shift_JIS, EUC-JP, ISO-2022-JP, EUC-KR, GBK, gb18030 and Big5, and their labels.
 - The streaming `Decoder` and `Encoder`, and the functions without replacement, such as
   `decode_without_bom_handling_and_without_replacement`.
 - `for_label_no_replacement`, `new_decoder`, `is_single_byte`, `is_ascii_compatible`, the module `mem`, and the
@@ -371,25 +395,26 @@ help with the language and its proofs, so install them too.
 | [`encoding_rs/proofs`](encoding_rs/proofs) | The proofs |
 | [`example`](example) | A small program with a contract and its proof, to start from |
 | [`skills`](skills) | The [skill for AI models](#use-it-with-an-ai-model) |
-| [`tests/oracle`](tests/oracle) | A Rust program that writes what the Rust crate gives for 5.7 million inputs |
+| [`tests/oracle`](tests/oracle) | A Rust program that writes what the Rust crate gives for 12.9 million inputs |
 | [`tests/vector_test`](tests/vector_test) | The proved program that compares its own results with them |
 | [`tools`](tools) | Writes the tables from the crate's source |
 | [`bench`](bench) | The benchmarks, here and in Rust |
 
 ## Tests
 
-For each of the 33 encodings, the proved program decodes, in all three ways, the empty text, every byte, every pair
-of bytes for UTF-8 and UTF-16, and 200,000 random lists of bytes for those three and 20,000 for the others. The
-random bytes lean on the ones where decoders differ: those after 0xE0, 0xED, 0xF0 and 0xF4, continuation bytes, lead
-and trail surrogates, and byte order marks. It encodes every character below U+3000, every 97th above it, and 20,000
-random texts made mostly of the characters that the encoding has, those of x-user-defined, and others that it
-doesn't have. It looks up each of the crate's 228 labels as it is, in capitals, and 20 times with whitespace,
-random case and sometimes a byte changed, and 20,000 random short labels. All 5,679,941 results are those of the Rust
-crate 0.8.44, except that the 382 labels of the East Asian encodings give `None`. The [quickstart](#quickstart) has
-the commands.
+For each of the 40 encodings, the proved program decodes, in all three ways, the empty text, every byte, every pair
+of bytes for UTF-8, UTF-16 and the East Asian encodings, and random lists of bytes: 200,000 for UTF-8 and UTF-16,
+20,000 for the others, and 200,000 more for the East Asian ones. The random bytes lean on the ones where decoders
+differ: those after 0xE0, 0xED, 0xF0 and 0xF4, continuation bytes, lead and trail surrogates, byte order marks, lead
+and trail bytes at the edges of their ranges, four-byte sequences of gb18030, and the escapes of ISO-2022-JP, whole
+and cut off. It encodes every character below U+3000, every 97th above it, every character of the Basic Multilingual
+Plane for the East Asian encodings, and random texts, 20,000 or 100,000 for an East Asian encoding, made mostly of the
+characters that the encoding has, and others that it doesn't have. It looks up each of the crate's 228 labels as it
+is, in capitals, and 20 times with whitespace, random case and sometimes a byte changed, and 20,000 random short
+labels. All 12,901,680 results are those of the Rust crate 0.8.44. The [quickstart](#quickstart) has the commands.
 
 <details>
-<summary><b>Twenty-five planted bugs that count, and the build refused each of them</b></summary>
+<summary><b>Forty planted bugs that count, and the build refused each of them</b></summary>
 
 A contract can be proved and still say too little. As a check on that, these bugs were planted one at a time:
 
@@ -413,13 +438,28 @@ A contract can be proved and still say too little. As a check on that, these bug
 | A vertical tab is taken for whitespace | `is_space` | an open goal: `result ≡ specs.is_space b` |
 | Lowering moves letters one too far | `lowered` | an open goal: the loop's invariant |
 | A label keeps its whitespace at the end | `label_id` | an open goal: the loop's invariant at its start |
-| A label gives the encoding of the next one | `label_id` | an open goal: `i + 1 < 190` |
+| A label gives the encoding of the next one | `label_id` | an open goal: `i + 1 < 190`, when the code had 190 labels |
 | The name of windows-1252 is capitalized | `name` | an open goal: `result.now ≡ specs.name id` |
 | The test for 32 bytes of ASCII looks one byte late | `starts_ascii` | an open goal: `from_slice` may be given fewer than 32 bytes |
 | The scan for ASCII steps 33 bytes after it checked 32 | `ascii_end` | a proof fails, with the scan at 33 in 32 bytes |
 | The scan for ASCII steps two bytes after it checked one | `ascii_end` | a proof fails, with the scan at 2 in 1 byte |
 | A single-byte decoder skips the byte after one that is no ASCII | `decode_single` | a proof fails, at the byte 2 of 1 |
 | x-user-defined skips the byte after a run of ASCII | `decode_user_defined` | a proof fails, at the byte 1 of none |
+| EUC-KR reads the trail byte one too low | `euc_kr_step` | an open goal: `out.new ≡ out.old ++ encode_all (specs.euc_kr_step s b).0` |
+| GBK takes trail bytes from 0x80 on one too low | `gb_two` | an open goal: `out.new ≡ out.old ++ encode_all (specs.gb_two lead b).0` |
+| gb18030 puts the planes past the first one character late | `gb_four` | an open goal: `result ≡ specs.gb_four p` |
+| Big5 swaps the macron and the caron after Ê | `big5_pair` | an open goal: its contract's `out` |
+| EUC-JP moves the half-width katakana by one | `euc_jp_step` | an open goal: its contract's `out` |
+| Shift_JIS moves its private use area by one | `sjis_pair` | an open goal: its contract's `out` |
+| ISO-2022-JP takes ESC ( J for katakana | `iso_target` | an open goal: `result ≡ specs.iso_target lead b` |
+| ISO-2022-JP sets no error for an ESC at the end | `east_end` | an open goal: its contract's `error` |
+| EUC-KR encodes the trail byte one too low | `euc_kr_bytes` | an open goal: `out.new ≡ out.old ++ (specs.euc_kr_char c).0` |
+| The search of an index skips every other entry | `first_in` | a proof fails, with the search at 2 in 1 entry |
+| Shift_JIS searches one pointer short at the end | `sjis_pointer` | an open goal: `result ≡ specs.sjis_pointer c` |
+| ISO-2022-JP writes ESC ( I for Roman | `iso_bytes` | an open goal: `out.new ≡ out.old ++ (specs.iso_char state c).0` |
+| gb18030 writes the third of four bytes one too low | `gb_bytes` | an open goal: its contract's `out` |
+| Big5 takes the first pointer for every character | `big5_bytes` | an open goal: its contract's `out` and `error` |
+| ISO-2022-JP ends in Roman without the escape back | `encode_iso2022` | an open goal: `result.0 ≡ (specs.encode_iso 0 (characters_of text.now)).0` |
 
 Ten more were refused, but they aren't counted, since the refusal shows no value or goal that the bug makes false:
 a single-byte decoder that sets no error flag for a byte with no character, x-user-defined encoding U+F700 to U+F77F,
@@ -437,31 +477,36 @@ therefore read against its contract too, and breaks it.
 
 ## Benchmarks
 
-Decoding 200,000 characters of text, and encoding them, in one call. This is the time for one character, and the
+Decoding 200,000 characters of text, and encoding them, in one call. The Japanese text is mostly hiragana, with ASCII
+and some kanji. This is the time for one character, and the
 lower the better. `Rust` is `encoding_rs` 0.8.44, compiled by rustc 1.97 with LTO. Rattle always assumes a processor
 with AVX2, and the last column lets rustc assume it too.
 
 | Text | Call | This crate | Rust | Rust with AVX2 |
 |:--|:--|--:|--:|--:|
-| English | UTF-8 `decode_without_bom_handling` | 0.041 ns | 0.023 ns | **0.012 ns** |
-| Russian and Chinese | UTF-8 `decode_without_bom_handling` | 2.16 ns | **0.222 ns** | **0.222 ns** |
-| Russian and Chinese | UTF-16LE `decode_without_bom_handling` | 13.30 ns | 9.63 ns | **8.98 ns** |
-| French | windows-1252 `decode_without_bom_handling` | 5.55 ns | 3.72 ns | **3.59 ns** |
-| French | windows-1252 `encode` | 9.90 ns | **4.14 ns** | 4.21 ns |
+| English | UTF-8 `decode_without_bom_handling` | 0.041 ns | 0.017 ns | **0.012 ns** |
+| Russian and Chinese | UTF-8 `decode_without_bom_handling` | 2.01 ns | **0.219 ns** | **0.219 ns** |
+| Russian and Chinese | UTF-16LE `decode_without_bom_handling` | 12.75 ns | 9.62 ns | **9.61 ns** |
+| French | windows-1252 `decode_without_bom_handling` | 5.09 ns | 3.56 ns | **3.55 ns** |
+| French | windows-1252 `encode` | 10.10 ns | **4.21 ns** | 4.25 ns |
+| Japanese | Shift_JIS `decode_without_bom_handling` | 28.1 ns | **9.05 ns** | 9.11 ns |
+| Japanese | Shift_JIS `encode` | 865 ns | 58.9 ns | **36.7 ns** |
 
 These are the best of 5 runs of 21 each, all three columns in one job, on a shared cloud machine (Intel Xeon at 2.2
 GHz) that other jobs used at the same time. For valid UTF-8 the crate only checks the input, with its own checks of
 whole words, and hands it back without a copy. This one checks it with the standard library's `from_utf8`, whose
 automaton reads one byte at a time outside runs of ASCII, and copies it into a new `String`; that is most of the
-difference in the second row.
+difference in the second row. To encode into Shift_JIS, this one searches the index of 8,836 characters from the front
+for each character past ASCII, and the crate looks most of them up.
 `bazel run //bench` and `cargo run --release` in `bench/rust` time the same source.
 
 ## FAQ
 
-### Why are the East Asian encodings missing?
+### Why is encoding into Shift_JIS so slow?
 
-They have large tables, of up to 23,940 characters, and decoders with more states. They are the next part to port.
-Until then, their labels give `None`, so a program can tell.
+The encoder searches the index for the character, one entry at a time, as the standard describes it. The crate has
+reverse tables and ranges for that, which would each need a proof that they find the same pointer. Decoding looks
+the pointer up at once.
 
 ### Is it ready for production?
 

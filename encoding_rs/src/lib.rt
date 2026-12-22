@@ -3,7 +3,8 @@
 
 //! The text encodings of the web, as the WHATWG Encoding Standard defines them and the Rust crate encoding_rs
 //! implements them for Firefox: UTF-8, UTF-16LE, UTF-16BE, the 28 single-byte encodings such as windows-1252,
-//! x-user-defined and replacement. The seven East Asian encodings are not here.
+//! x-user-defined, replacement, and the seven East Asian encodings: GBK, gb18030, Big5, EUC-JP, ISO-2022-JP,
+//! Shift_JIS and EUC-KR.
 
 #![targets("x86_64-linux")]
 #![total]
@@ -21,9 +22,14 @@ ghost { from native.List use length };
 ghost { from native.List use drop, take };
 ghost { from Rattle.core.specs.Text.Str use IsAscii };
 ghost { from Rattle.core.specs.Text.Utf8 use IsUtf8 };
+ghost { from Rattle.encoding_rs.specs.Data use big5_index, euc_kr_index, gb18030_index, jis0208_index, jis0212_index, katakana_index };
 
 use core::simd::prelude::*;
-use tables::{LABEL_BYTES, LABEL_ENCODINGS, LABEL_STARTS, SINGLES};
+use tables::{
+    BIG5_INDEX_0, BIG5_INDEX_1, BIG5_INDEX_2, EUC_KR_INDEX_0, EUC_KR_INDEX_1, EUC_KR_INDEX_2, GB18030_INDEX_0,
+    GB18030_INDEX_1, GB18030_INDEX_2, JIS0208_INDEX_0, JIS0208_INDEX_1, JIS0212_INDEX_0, JIS0212_INDEX_1, KATAKANA_INDEX,
+    LABEL_BYTES, LABEL_ENCODINGS, LABEL_STARTS, RANGE_CODES, RANGE_POINTERS, SINGLES,
+};
 
 /// An encoding. The constants of this crate, such as `UTF_8` and `WINDOWS_1252`, are all of them.
 #[derive(Clone, Copy)]
@@ -351,6 +357,537 @@ fn decode_utf16(big: bool, bytes: &[u8]) -> (String, bool)
     (out, errors)
 }
 
+// ---- The East Asian encodings: each decoder is a step for each byte, and a last one at the end
+
+/// A state of an East Asian decoder, as the definition has it: four numbers, each below 256.
+type State = (u8, u8, u8, u8);
+
+/// `a - b`, or 0 if `b` is larger, as the definition subtracts.
+#[inline(always)]
+fn minus(a: u32, b: u32) -> u32
+    ensures { result ≡ a - b }
+{
+    if a >= b { a - b } else { 0 }
+}
+
+/// Whether a byte is from `low` to `high`.
+#[inline(always)]
+fn within(low: u8, b: u8, high: u8) -> bool
+    ensures { result ≡ specs.within low b high }
+{
+    low <= b && b <= high
+}
+
+#[inline(always)]
+fn euc_kr_at(p: u32) -> u32
+    ensures value { result ≡ get_or euc_kr_index p 0 }
+    ensures scalar { specs.scalar_or_fffd result ≡ result }
+{
+    if p < 8000 {
+        EUC_KR_INDEX_0[p as usize]
+    } else if p < 16000 {
+        EUC_KR_INDEX_1[(p - 8000) as usize]
+    } else if p < 23750 {
+        EUC_KR_INDEX_2[(p - 16000) as usize]
+    } else {
+        0
+    }
+}
+
+#[inline(always)]
+fn gb18030_at(p: u32) -> u32
+    ensures value { result ≡ get_or gb18030_index p 0 }
+    ensures scalar { specs.scalar_or_fffd result ≡ result }
+{
+    if p < 8000 {
+        GB18030_INDEX_0[p as usize]
+    } else if p < 16000 {
+        GB18030_INDEX_1[(p - 8000) as usize]
+    } else if p < 23940 {
+        GB18030_INDEX_2[(p - 16000) as usize]
+    } else {
+        0
+    }
+}
+
+#[inline(always)]
+fn big5_at(p: u32) -> u32
+    ensures value { result ≡ get_or big5_index p 0 }
+    ensures scalar { specs.scalar_or_fffd result ≡ result }
+{
+    if p < 8000 {
+        BIG5_INDEX_0[p as usize]
+    } else if p < 16000 {
+        BIG5_INDEX_1[(p - 8000) as usize]
+    } else if p < 19782 {
+        BIG5_INDEX_2[(p - 16000) as usize]
+    } else {
+        0
+    }
+}
+
+#[inline(always)]
+fn jis0208_at(p: u32) -> u32
+    ensures value { result ≡ get_or jis0208_index p 0 }
+    ensures scalar { specs.scalar_or_fffd result ≡ result }
+{
+    if p < 8000 {
+        JIS0208_INDEX_0[p as usize]
+    } else if p < 11280 {
+        JIS0208_INDEX_1[(p - 8000) as usize]
+    } else {
+        0
+    }
+}
+
+#[inline(always)]
+fn jis0212_at(p: u32) -> u32
+    ensures value { result ≡ get_or jis0212_index p 0 }
+    ensures scalar { specs.scalar_or_fffd result ≡ result }
+{
+    if p < 8000 {
+        JIS0212_INDEX_0[p as usize]
+    } else if p < 8836 {
+        JIS0212_INDEX_1[(p - 8000) as usize]
+    } else {
+        0
+    }
+}
+
+/// What a lead byte and the byte after it give, where the index has `c` for them.
+#[inline(always)]
+fn after_lead(c: u32, b: u8, out: &mut String) -> bool
+    requires scalar { specs.scalar_or_fffd c ≡ c }
+    ensures out { out.new ≡ out.old ++ encode_all (specs.after_lead c b).0 }
+    ensures error { result ≡ (specs.after_lead c b).1 }
+{
+    if c == 0 {
+        out.push('\u{FFFD}');
+        if b < 0x80 {
+            out.push(b as char);
+        }
+        true
+    } else {
+        out.push(char_of(c));
+        false
+    }
+}
+
+#[inline(always)]
+fn lead_or_ascii(b: u8, out: &mut String) -> (State, bool)
+    ensures state { result.0 ≡ (specs.lead_or_ascii b).2 }
+    ensures error { result.1 ≡ (specs.lead_or_ascii b).1 }
+    ensures out { out.new ≡ out.old ++ encode_all (specs.lead_or_ascii b).0 }
+{
+    if b < 0x80 {
+        out.push(b as char);
+        ((0, 0, 0, 0), false)
+    } else if within(0x81, b, 0xFE) {
+        ((b, 0, 0, 0), false)
+    } else {
+        out.push('\u{FFFD}');
+        ((0, 0, 0, 0), true)
+    }
+}
+
+fn euc_kr_step(s: State, b: u8, out: &mut String) -> (State, bool)
+    ensures state { result.0 ≡ (specs.euc_kr_step s b).2 }
+    ensures error { result.1 ≡ (specs.euc_kr_step s b).1 }
+    ensures out { out.new ≡ out.old ++ encode_all (specs.euc_kr_step s b).0 }
+{
+    if s.0 == 0 {
+        return lead_or_ascii(b, out);
+    }
+    let c = if within(0x41, b, 0xFE) { euc_kr_at(minus(s.0 as u32, 0x81) * 190 + (b as u32 - 0x41)) } else { 0 };
+    ((0, 0, 0, 0), after_lead(c, b, out))
+}
+
+/// gb18030 after a lead byte, with a byte that is no digit.
+fn gb_two(lead: u8, b: u8, out: &mut String) -> bool
+    ensures out { out.new ≡ out.old ++ encode_all (specs.gb_two lead b).0 }
+    ensures error { result ≡ (specs.gb_two lead b).1 }
+{
+    let c = if within(0x40, b, 0x7E) || within(0x80, b, 0xFE) {
+        let offset = if b < 0x7F { 0x40 } else { 0x41 };
+        gb18030_at(minus(lead as u32, 0x81) * 190 + (b as u32 - offset))
+    } else {
+        0
+    };
+    after_lead(c, b, out)
+}
+
+#[inline(always)]
+fn gb_alone(b: u8, out: &mut String) -> bool
+    ensures out { out.new ≡ out.old ++ encode_all (specs.gb_alone b).0 }
+    ensures error { result ≡ (specs.gb_alone b).1 }
+{
+    if b < 0x80 {
+        out.push(b as char);
+        false
+    } else if b == 0x80 {
+        out.push('\u{20AC}');
+        false
+    } else {
+        out.push('\u{FFFD}');
+        true
+    }
+}
+
+/// A number as a character: itself if it is a scalar value, and U+FFFD else.
+#[inline(always)]
+fn scalar_of(code: u64) -> u32
+    ensures { result ≡ specs.scalar_or_fffd code }
+{
+    if code < 0xD800 || (code >= 0xE000 && code < 0x110000) { code as u32 } else { 0xFFFD }
+}
+
+/// The character of a four-byte pointer of gb18030, 0 for none.
+fn gb_four(p: u32) -> u32
+    ensures value { result ≡ specs.gb_four p }
+    ensures scalar { specs.scalar_or_fffd result ≡ result }
+{
+    if p == 7457 {
+        return 0xE7C7;
+    }
+    if p < 39420 {
+        let mut best: u64 = 0;
+        let mut i = 0;
+        while i < 206 {
+            let start = RANGE_POINTERS[i];
+            if start > p {
+                break;
+            }
+            best = RANGE_CODES[i] as u64 + (p - start) as u64;
+            i += 1;
+        }
+        return scalar_of(best);
+    }
+    if p >= 189000 && p <= 1237575 { p - 189000 + 0x10000 } else { 0 }
+}
+
+fn gb_step(s: State, b: u8, out: &mut String) -> (State, bool)
+    ensures state { result.0 ≡ (specs.gb_step s b).2 }
+    ensures error { result.1 ≡ (specs.gb_step s b).1 }
+    ensures out { out.new ≡ out.old ++ encode_all (specs.gb_step s b).0 }
+{
+    if s.0 == 0 {
+        if within(0x81, b, 0xFE) {
+            return ((b, 0, 0, 0), false);
+        }
+        return ((0, 0, 0, 0), gb_alone(b, out));
+    }
+    if s.1 == 0 {
+        if within(0x30, b, 0x39) {
+            return ((s.0, b, 0, 0), false);
+        }
+        return ((0, 0, 0, 0), gb_two(s.0, b, out));
+    }
+    if s.2 == 0 {
+        if within(0x81, b, 0xFE) {
+            return ((s.0, s.1, b, 0), false);
+        }
+        out.push('\u{FFFD}');
+        out.push(s.1 as char);
+        gb_alone(b, out);
+        return ((0, 0, 0, 0), true);
+    }
+    if within(0x30, b, 0x39) {
+        let p = ((minus(s.0 as u32, 0x81) * 10 + minus(s.1 as u32, 0x30)) * 126 + minus(s.2 as u32, 0x81)) * 10
+            + (b as u32 - 0x30);
+        let c = gb_four(p);
+        if c == 0 {
+            out.push('\u{FFFD}');
+            return ((0, 0, 0, 0), true);
+        }
+        out.push(char_of(c));
+        return ((0, 0, 0, 0), false);
+    }
+    out.push('\u{FFFD}');
+    out.push(s.1 as char);
+    gb_two(s.2, b, out);
+    ((0, 0, 0, 0), true)
+}
+
+fn big5_pair(lead: u8, b: u8, out: &mut String) -> bool
+    ensures out { out.new ≡ out.old ++ encode_all (specs.big5_pair lead b).0 }
+    ensures error { result ≡ (specs.big5_pair lead b).1 }
+{
+    if !(within(0x40, b, 0x7E) || within(0xA1, b, 0xFE)) {
+        return after_lead(0, b, out);
+    }
+    let offset = if b < 0x7F { 0x40 } else { 0x62 };
+    let p = minus(lead as u32, 0x81) * 157 + (b as u32 - offset);
+    if p == 1133 || p == 1135 {
+        out.push('\u{CA}');
+        out.push(if p == 1133 { '\u{304}' } else { '\u{30C}' });
+        return false;
+    }
+    if p == 1164 || p == 1166 {
+        out.push('\u{EA}');
+        out.push(if p == 1164 { '\u{304}' } else { '\u{30C}' });
+        return false;
+    }
+    after_lead(big5_at(p), b, out)
+}
+
+fn big5_step(s: State, b: u8, out: &mut String) -> (State, bool)
+    ensures state { result.0 ≡ (specs.big5_step s b).2 }
+    ensures error { result.1 ≡ (specs.big5_step s b).1 }
+    ensures out { out.new ≡ out.old ++ encode_all (specs.big5_step s b).0 }
+{
+    if s.0 == 0 {
+        return lead_or_ascii(b, out);
+    }
+    ((0, 0, 0, 0), big5_pair(s.0, b, out))
+}
+
+fn euc_jp_step(s: State, b: u8, out: &mut String) -> (State, bool)
+    ensures state { result.0 ≡ (specs.euc_jp_step s b).2 }
+    ensures error { result.1 ≡ (specs.euc_jp_step s b).1 }
+    ensures out { out.new ≡ out.old ++ encode_all (specs.euc_jp_step s b).0 }
+{
+    if s.0 == 0 {
+        if b < 0x80 {
+            out.push(b as char);
+            return ((0, 0, 0, 0), false);
+        }
+        if b == 0x8E || b == 0x8F || within(0xA1, b, 0xFE) {
+            return ((b, 0, 0, 0), false);
+        }
+        out.push('\u{FFFD}');
+        return ((0, 0, 0, 0), true);
+    }
+    if s.0 == 0x8E && within(0xA1, b, 0xDF) {
+        out.push(char_of(0xFF61 - 0xA1 + b as u32));
+        return ((0, 0, 0, 0), false);
+    }
+    if s.0 == 0x8F && within(0xA1, b, 0xFE) {
+        return ((b, 1, 0, 0), false);
+    }
+    let p = minus(s.0 as u32, 0xA1) * 94 + minus(b as u32, 0xA1);
+    let c = if within(0xA1, s.0, 0xFE) && within(0xA1, b, 0xFE) {
+        if s.1 == 0 { jis0208_at(p) } else { jis0212_at(p) }
+    } else {
+        0
+    };
+    ((0, 0, 0, 0), after_lead(c, b, out))
+}
+
+fn sjis_pair(lead: u8, b: u8, out: &mut String) -> bool
+    ensures out { out.new ≡ out.old ++ encode_all (specs.sjis_pair lead b).0 }
+    ensures error { result ≡ (specs.sjis_pair lead b).1 }
+{
+    if !(within(0x40, b, 0x7E) || within(0x80, b, 0xFC)) {
+        return after_lead(0, b, out);
+    }
+    let lead_offset = if lead < 0xA0 { 0x81 } else { 0xC1 };
+    let offset = if b < 0x7F { 0x40 } else { 0x41 };
+    let p = minus(lead as u32, lead_offset) * 188 + (b as u32 - offset);
+    if p >= 8836 && p <= 10715 {
+        out.push(char_of(0xE000 - 8836 + p));
+        return false;
+    }
+    after_lead(jis0208_at(p), b, out)
+}
+
+fn sjis_step(s: State, b: u8, out: &mut String) -> (State, bool)
+    ensures state { result.0 ≡ (specs.sjis_step s b).2 }
+    ensures error { result.1 ≡ (specs.sjis_step s b).1 }
+    ensures out { out.new ≡ out.old ++ encode_all (specs.sjis_step s b).0 }
+{
+    if s.0 != 0 {
+        return ((0, 0, 0, 0), sjis_pair(s.0, b, out));
+    }
+    if b <= 0x80 {
+        out.push(b as char);
+        return ((0, 0, 0, 0), false);
+    }
+    if within(0xA1, b, 0xDF) {
+        out.push(char_of(0xFF61 - 0xA1 + b as u32));
+        return ((0, 0, 0, 0), false);
+    }
+    if within(0x81, b, 0x9F) || within(0xE0, b, 0xFC) {
+        return ((b, 0, 0, 0), false);
+    }
+    out.push('\u{FFFD}');
+    ((0, 0, 0, 0), true)
+}
+
+/// ISO-2022-JP in one of its first five states, where no byte is put back.
+fn iso_plain(s: State, b: u8, out: &mut String) -> (State, bool)
+    ensures state { result.0 ≡ (specs.iso_plain s b).2 }
+    ensures error { result.1 ≡ (specs.iso_plain s b).1 }
+    ensures out { out.new ≡ out.old ++ encode_all (specs.iso_plain s b).0 }
+{
+    if s.0 == 4 {
+        if b == 0x1B {
+            out.push('\u{FFFD}');
+            return ((5, s.1, s.2, s.3), true);
+        }
+        if within(0x21, b, 0x7E) {
+            let c = jis0208_at(minus(s.2 as u32, 0x21) * 94 + (b as u32 - 0x21));
+            if c == 0 {
+                out.push('\u{FFFD}');
+                return ((3, s.1, s.2, s.3), true);
+            }
+            out.push(char_of(c));
+            return ((3, s.1, s.2, s.3), false);
+        }
+        out.push('\u{FFFD}');
+        return ((3, s.1, s.2, s.3), true);
+    }
+    if b == 0x1B {
+        return ((5, s.1, s.2, s.3), false);
+    }
+    if s.0 == 0 {
+        if b < 0x80 && !(b == 0x0E || b == 0x0F) {
+            out.push(b as char);
+            return ((0, s.1, s.2, 0), false);
+        }
+        out.push('\u{FFFD}');
+        return ((0, s.1, s.2, 0), true);
+    }
+    if s.0 == 1 {
+        if b == 0x5C {
+            out.push('\u{A5}');
+            return ((1, s.1, s.2, 0), false);
+        }
+        if b == 0x7E {
+            out.push('\u{203E}');
+            return ((1, s.1, s.2, 0), false);
+        }
+        if b < 0x80 && !(b == 0x0E || b == 0x0F) {
+            out.push(b as char);
+            return ((1, s.1, s.2, 0), false);
+        }
+        out.push('\u{FFFD}');
+        return ((1, s.1, s.2, 0), true);
+    }
+    if s.0 == 2 {
+        if within(0x21, b, 0x5F) {
+            out.push(char_of(0xFF61 - 0x21 + b as u32));
+            return ((2, s.1, s.2, 0), false);
+        }
+        out.push('\u{FFFD}');
+        return ((2, s.1, s.2, 0), true);
+    }
+    if within(0x21, b, 0x7E) {
+        return ((4, s.1, b, 0), false);
+    }
+    out.push('\u{FFFD}');
+    ((3, s.1, s.2, 0), true)
+}
+
+#[inline(always)]
+fn iso_target(lead: u8, b: u8) -> u8
+    ensures { result ≡ specs.iso_target lead b }
+{
+    if lead == 0x28 && b == 0x42 {
+        0
+    } else if lead == 0x28 && b == 0x4A {
+        1
+    } else if lead == 0x28 && b == 0x49 {
+        2
+    } else if lead == 0x24 && (b == 0x40 || b == 0x42) {
+        3
+    } else {
+        7
+    }
+}
+
+fn iso_step(s: State, b: u8, out: &mut String) -> (State, bool)
+    ensures state { result.0 ≡ (specs.iso_step s b).2 }
+    ensures error { result.1 ≡ (specs.iso_step s b).1 }
+    ensures out { out.new ≡ out.old ++ encode_all (specs.iso_step s b).0 }
+{
+    if s.0 == 5 {
+        if b == 0x24 || b == 0x28 {
+            return ((6, s.1, b, s.3), false);
+        }
+        out.push('\u{FFFD}');
+        let (next, _) = iso_plain((s.1, s.1, s.2, 0), b, out);
+        return (next, true);
+    }
+    if s.0 == 6 {
+        let target = iso_target(s.2, b);
+        if target < 7 {
+            if s.3 == 0 {
+                return ((target, target, 0, 1), false);
+            }
+            out.push('\u{FFFD}');
+            return ((target, target, 0, 1), true);
+        }
+        out.push('\u{FFFD}');
+        let (first, _) = iso_plain((s.1, s.1, 0, 0), s.2, out);
+        let (second, _) = iso_plain(first, b, out);
+        return (second, true);
+    }
+    iso_plain(s, b, out)
+}
+
+fn east_step(encoding: u8, s: State, b: u8, out: &mut String) -> (State, bool)
+    ensures state { result.0 ≡ (specs.east_step encoding s b).2 }
+    ensures error { result.1 ≡ (specs.east_step encoding s b).1 }
+    ensures out { out.new ≡ out.old ++ encode_all (specs.east_step encoding s b).0 }
+{
+    if encoding == 39 {
+        euc_kr_step(s, b, out)
+    } else if encoding == 35 {
+        big5_step(s, b, out)
+    } else if encoding == 36 {
+        euc_jp_step(s, b, out)
+    } else if encoding == 38 {
+        sjis_step(s, b, out)
+    } else if encoding == 37 {
+        iso_step(s, b, out)
+    } else {
+        gb_step(s, b, out)
+    }
+}
+
+/// The last step, at the end of the bytes.
+fn east_end(encoding: u8, s: State, out: &mut String) -> bool
+    ensures error { result ≡ (specs.east_end encoding s).1 }
+    ensures out { out.new ≡ out.old ++ encode_all (specs.east_end encoding s).0 }
+{
+    if encoding != 37 {
+        if s.0 == 0 {
+            return false;
+        }
+        out.push('\u{FFFD}');
+        return true;
+    }
+    if s.0 == 4 || s.0 == 5 {
+        out.push('\u{FFFD}');
+        return true;
+    }
+    if s.0 == 6 {
+        out.push('\u{FFFD}');
+        let (first, _) = iso_plain((s.1, s.1, 0, 0), s.2, out);
+        if first.0 == 4 {
+            out.push('\u{FFFD}');
+        }
+        return true;
+    }
+    false
+}
+
+fn decode_east(encoding: u8, bytes: &[u8]) -> (String, bool)
+    ensures text { result.0 ≡ encode_all (specs.decode_east encoding bytes.now).0 }
+    ensures errors { result.1 ≡ (specs.decode_east encoding bytes.now).1 }
+{
+    let mut out = String::with_capacity(bytes.len());
+    let mut errors = false;
+    let mut state: State = (0, 0, 0, 0);
+    for &b in bytes {
+        let (next, error) = east_step(encoding, state, b, &mut out);
+        state = next;
+        errors = errors | error;
+    }
+    let error = east_end(encoding, state, &mut out);
+    (out, errors | error)
+}
+
 // ---- Decoding
 
 fn decode_without_bom(encoding: u8, bytes: &[u8]) -> (String, bool)
@@ -369,6 +906,8 @@ fn decode_without_bom(encoding: u8, bytes: &[u8]) -> (String, bool)
         (decode_user_defined(bytes), false)
     } else if encoding < 33 {
         decode_single(encoding, bytes)
+    } else if encoding < 40 {
+        decode_east(encoding, bytes)
     } else {
         (String::new(), false)
     }
@@ -482,6 +1021,429 @@ fn user_byte(code: u32, out: &mut Vec<u8>) -> bool
         push_reference(code, out);
         true
     }
+}
+
+// ---- Encoding to the East Asian encodings, by a search of the tables
+
+#[inline(always)]
+fn katakana_at(p: u32) -> u32
+    ensures { result ≡ get_or katakana_index p 0 }
+{
+    if p < 63 { KATAKANA_INDEX[p as usize] } else { 0 }
+}
+
+/// An entry of a table that the encoders search, by its number in `specs.table_of`.
+#[inline(always)]
+fn index_at(table: u8, p: u32) -> u32
+    ensures { result ≡ get_or (specs.table_of table) p 0 }
+{
+    if table == 0 {
+        euc_kr_at(p)
+    } else if table == 1 {
+        gb18030_at(p)
+    } else if table == 2 {
+        big5_at(p)
+    } else {
+        jis0208_at(p)
+    }
+}
+
+/// The first pointer from `start` on, of at most `fuel`, whose character is `c`.
+fn first_in(table: u8, c: u32, start: u32, fuel: u32) -> Option<u32>
+    requires small { start + fuel ≤ 30000 }
+    ensures value { result ≡ specs.first_at (specs.table_of table) c start fuel }
+    ensures bound { (p : ℕ) → result ≡ Some p → p < start + fuel }
+{
+    let end = start + fuel;
+    let mut i = start;
+    while i < end {
+        if index_at(table, i) == c {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The last pointer below `end` whose character is `c`.
+fn last_in(table: u8, c: u32, end: u32) -> Option<u32>
+    ensures value { result ≡ specs.last_at (specs.table_of table) c end }
+    ensures bound { (p : ℕ) → result ≡ Some p → p < end }
+{
+    let mut i = end;
+    while i > 0 {
+        i -= 1;
+        if index_at(table, i) == c {
+            return Some(i);
+        }
+    }
+    None
+}
+
+fn euc_kr_bytes(c: u32, out: &mut Vec<u8>) -> bool
+    ensures out { out.new ≡ out.old ++ (specs.euc_kr_char c).0 }
+    ensures error { result ≡ (specs.euc_kr_char c).1 }
+{
+    if c < 0x80 {
+        out.push(c as u8);
+        return false;
+    }
+    match first_in(0, c, 0, 23750) {
+        Some(p) => {
+            out.push((p / 190 + 0x81) as u8);
+            out.push((p % 190 + 0x41) as u8);
+            false
+        }
+        None => {
+            push_reference(c, out);
+            true
+        }
+    }
+}
+
+/// The four-byte pointer of gb18030 for a character with no two bytes.
+fn gb_pointer(c: u32) -> u32
+    requires scalar { c < 0x110000 }
+    ensures value { result ≡ specs.gb_pointer c }
+    ensures bound { result < 1237576 }
+{
+    if c == 0xE7C7 {
+        return 7457;
+    }
+    if c >= 0x10000 {
+        return 189000 + (c - 0x10000);
+    }
+    let mut best = 0;
+    let mut i = 0;
+    while i < 206 {
+        let code = RANGE_CODES[i];
+        if code > c {
+            break;
+        }
+        best = RANGE_POINTERS[i] + (c - code);
+        i += 1;
+    }
+    best
+}
+
+/// The two bytes of the standard's table of 18 characters of the private use area that GBK and gb18030 encode apart
+/// from the index, as one number, and 0 for any other character.
+fn gb_special(c: u32) -> u32
+    ensures value { result ≡ specs.gb_special c }
+    ensures bound { result < 0x10000 }
+{
+    match c {
+        0xE78D => 0xA6D9,
+        0xE78E => 0xA6DA,
+        0xE78F => 0xA6DB,
+        0xE790 => 0xA6DC,
+        0xE791 => 0xA6DD,
+        0xE792 => 0xA6DE,
+        0xE793 => 0xA6DF,
+        0xE794 => 0xA6EC,
+        0xE795 => 0xA6ED,
+        0xE796 => 0xA6F3,
+        0xE81E => 0xFE59,
+        0xE826 => 0xFE61,
+        0xE82B => 0xFE66,
+        0xE82C => 0xFE67,
+        0xE832 => 0xFE6D,
+        0xE843 => 0xFE7E,
+        0xE854 => 0xFE90,
+        0xE864 => 0xFEA0,
+        _ => 0,
+    }
+}
+
+/// gb18030 if `extended`, and GBK else.
+fn gb_bytes(extended: bool, c: u32, out: &mut Vec<u8>) -> bool
+    requires scalar { c < 0x110000 }
+    ensures out { out.new ≡ out.old ++ (specs.gb_char extended c).0 }
+    ensures error { result ≡ (specs.gb_char extended c).1 }
+{
+    if c < 0x80 {
+        out.push(c as u8);
+        return false;
+    }
+    if c == 0xE5E5 {
+        push_reference(c, out);
+        return true;
+    }
+    if !extended && c == 0x20AC {
+        out.push(0x80);
+        return false;
+    }
+    let special = gb_special(c);
+    if special != 0 {
+        out.push((special / 256) as u8);
+        out.push((special % 256) as u8);
+        return false;
+    }
+    match first_in(1, c, 0, 23940) {
+        Some(p) => {
+            out.push((p / 190 + 0x81) as u8);
+            let trail = p % 190;
+            out.push((trail + if trail < 0x3F { 0x40 } else { 0x41 }) as u8);
+            false
+        }
+        None => {
+            if extended {
+                let q = gb_pointer(c);
+                out.push((q / 12600 + 0x81) as u8);
+                out.push((q / 1260 % 10 + 0x30) as u8);
+                out.push((q / 10 % 126 + 0x81) as u8);
+                out.push((q % 10 + 0x30) as u8);
+                false
+            } else {
+                push_reference(c, out);
+                true
+            }
+        }
+    }
+}
+
+fn big5_bytes(c: u32, out: &mut Vec<u8>) -> bool
+    ensures out { out.new ≡ out.old ++ (specs.big5_char c).0 }
+    ensures error { result ≡ (specs.big5_char c).1 }
+{
+    if c < 0x80 {
+        out.push(c as u8);
+        return false;
+    }
+    let found = if c == 0x2550 || c == 0x255E || c == 0x2561 || c == 0x256A || c == 0x5341 || c == 0x5345 {
+        last_in(2, c, 19782)
+    } else {
+        first_in(2, c, 5024, 14758)
+    };
+    match found {
+        Some(p) => {
+            out.push((p / 157 + 0x81) as u8);
+            let trail = p % 157;
+            out.push((trail + if trail < 0x3F { 0x40 } else { 0x62 }) as u8);
+            false
+        }
+        None => {
+            push_reference(c, out);
+            true
+        }
+    }
+}
+
+#[inline(always)]
+fn jis_code(c: u32) -> u32
+    ensures { result ≡ specs.jis_code c }
+{
+    if c == 0x2212 { 0xFF0D } else { c }
+}
+
+fn euc_jp_bytes(c: u32, out: &mut Vec<u8>) -> bool
+    ensures out { out.new ≡ out.old ++ (specs.euc_jp_char c).0 }
+    ensures error { result ≡ (specs.euc_jp_char c).1 }
+{
+    if c < 0x80 {
+        out.push(c as u8);
+        return false;
+    }
+    if c == 0xA5 {
+        out.push(0x5C);
+        return false;
+    }
+    if c == 0x203E {
+        out.push(0x7E);
+        return false;
+    }
+    if 0xFF61 <= c && c <= 0xFF9F {
+        out.push(0x8E);
+        out.push((c - 0xFF61 + 0xA1) as u8);
+        return false;
+    }
+    match first_in(3, jis_code(c), 0, 8836) {
+        Some(p) => {
+            out.push((p / 94 + 0xA1) as u8);
+            out.push((p % 94 + 0xA1) as u8);
+            false
+        }
+        None => {
+            push_reference(c, out);
+            true
+        }
+    }
+}
+
+/// The pointer of Shift_JIS: that of jis0208 without the pointers from 8272 to 8835.
+fn sjis_pointer(c: u32) -> Option<u32>
+    ensures value { result ≡ specs.sjis_pointer c }
+    ensures bound { (p : ℕ) → result ≡ Some p → p < 11280 }
+{
+    match first_in(3, c, 0, 8272) {
+        Some(p) => Some(p),
+        None => first_in(3, c, 8836, 2444),
+    }
+}
+
+fn sjis_bytes(c: u32, out: &mut Vec<u8>) -> bool
+    ensures out { out.new ≡ out.old ++ (specs.sjis_char c).0 }
+    ensures error { result ≡ (specs.sjis_char c).1 }
+{
+    if c <= 0x80 {
+        out.push(c as u8);
+        return false;
+    }
+    if c == 0xA5 {
+        out.push(0x5C);
+        return false;
+    }
+    if c == 0x203E {
+        out.push(0x7E);
+        return false;
+    }
+    if 0xFF61 <= c && c <= 0xFF9F {
+        out.push((c - 0xFF61 + 0xA1) as u8);
+        return false;
+    }
+    match sjis_pointer(jis_code(c)) {
+        Some(p) => {
+            let lead = p / 188;
+            out.push((lead + if lead < 0x1F { 0x81 } else { 0xC1 }) as u8);
+            let trail = p % 188;
+            out.push((trail + if trail < 0x3F { 0x40 } else { 0x41 }) as u8);
+            false
+        }
+        None => {
+            push_reference(c, out);
+            true
+        }
+    }
+}
+
+/// One character in one of the encodings that keep no state.
+fn east_bytes(encoding: u8, c: u32, out: &mut Vec<u8>) -> bool
+    requires scalar { c < 0x110000 }
+    ensures out { out.new ≡ out.old ++ (specs.east_char encoding c).0 }
+    ensures error { result ≡ (specs.east_char encoding c).1 }
+{
+    if encoding == 39 {
+        euc_kr_bytes(c, out)
+    } else if encoding == 35 {
+        big5_bytes(c, out)
+    } else if encoding == 36 {
+        euc_jp_bytes(c, out)
+    } else if encoding == 38 {
+        sjis_bytes(c, out)
+    } else {
+        gb_bytes(encoding == 34, c, out)
+    }
+}
+
+fn encode_east(encoding: u8, text: &str) -> (Vec<u8>, bool)
+    ensures bytes { result.0 ≡ (specs.encode_with (specs.east_char encoding) (characters_of text.now)).0 }
+    ensures errors { result.1 ≡ (specs.encode_with (specs.east_char encoding) (characters_of text.now)).1 }
+{
+    let mut out = Vec::with_capacity(text.len());
+    let mut errors = false;
+    for c in text.chars() {
+        let error = east_bytes(encoding, c as u32, &mut out);
+        errors = errors | error;
+    }
+    (out, errors)
+}
+
+/// ISO-2022-JP: a character of jis0208, after U+2212 and the half-width katakana are looked up.
+fn iso_jis(state: u8, c: u32, out: &mut Vec<u8>) -> (u8, bool)
+    ensures state { result.0 ≡ (specs.iso_jis state c).2 }
+    ensures error { result.1 ≡ (specs.iso_jis state c).1 }
+    ensures out { out.new ≡ out.old ++ (specs.iso_jis state c).0 }
+{
+    match first_in(3, c, 0, 8836) {
+        Some(p) => {
+            if state != 2 {
+                out.push(0x1B);
+                out.push(0x24);
+                out.push(0x42);
+            }
+            out.push((p / 94 + 0x21) as u8);
+            out.push((p % 94 + 0x21) as u8);
+            (2, false)
+        }
+        None => {
+            if state == 2 {
+                out.push(0x1B);
+                out.push(0x28);
+                out.push(0x42);
+                push_reference(c, out);
+                (0, true)
+            } else {
+                push_reference(c, out);
+                (state, true)
+            }
+        }
+    }
+}
+
+fn iso_bytes(state: u8, c: u32, out: &mut Vec<u8>) -> (u8, bool)
+    ensures state { result.0 ≡ (specs.iso_char state c).2 }
+    ensures error { result.1 ≡ (specs.iso_char state c).1 }
+    ensures out { out.new ≡ out.old ++ (specs.iso_char state c).0 }
+{
+    let control = c == 0x0E || c == 0x0F || c == 0x1B;
+    if state < 2 && control {
+        push_reference(0xFFFD, out);
+        return (state, true);
+    }
+    if state == 0 && c < 0x80 {
+        out.push(c as u8);
+        return (0, false);
+    }
+    if state == 1 && ((c < 0x80 && !(c == 0x5C || c == 0x7E)) || c == 0xA5 || c == 0x203E) {
+        out.push(if c == 0xA5 { 0x5C } else if c == 0x203E { 0x7E } else { c as u8 });
+        return (1, false);
+    }
+    if c < 0x80 {
+        out.push(0x1B);
+        out.push(0x28);
+        out.push(0x42);
+        if control {
+            push_reference(0xFFFD, out);
+            return (0, true);
+        }
+        out.push(c as u8);
+        return (0, false);
+    }
+    if c == 0xA5 || c == 0x203E {
+        out.push(0x1B);
+        out.push(0x28);
+        out.push(0x4A);
+        out.push(if c == 0xA5 { 0x5C } else { 0x7E });
+        return (1, false);
+    }
+    let code = if c == 0x2212 {
+        0xFF0D
+    } else if 0xFF61 <= c && c <= 0xFF9F {
+        katakana_at(c - 0xFF61)
+    } else {
+        c
+    };
+    iso_jis(state, code, out)
+}
+
+fn encode_iso2022(text: &str) -> (Vec<u8>, bool)
+    ensures bytes { result.0 ≡ (specs.encode_iso 0 (characters_of text.now)).0 }
+    ensures errors { result.1 ≡ (specs.encode_iso 0 (characters_of text.now)).1 }
+{
+    let mut out = Vec::with_capacity(text.len());
+    let mut errors = false;
+    let mut state = 0;
+    for c in text.chars() {
+        let (next, error) = iso_bytes(state, c as u32, &mut out);
+        state = next;
+        errors = errors | error;
+    }
+    if state != 0 {
+        out.push(0x1B);
+        out.push(0x28);
+        out.push(0x42);
+    }
+    (out, errors)
 }
 
 fn encode_single(encoding: u8, text: &str) -> (Vec<u8>, bool)
@@ -621,7 +1583,7 @@ fn label_id(label: &[u8]) -> Option<u8>
     }
     let key = lowered(&label[front..end]);
     let mut i = 0;
-    while i < 190 {
+    while i < 228 {
         let start = LABEL_STARTS[i] as usize;
         let stop = LABEL_STARTS[i + 1] as usize;
         if same(&key, &LABEL_BYTES[start..stop]) {
@@ -717,6 +1679,12 @@ impl Encoding {
             (bytes, self, errors)
         } else if self.id < 33 {
             let (bytes, errors) = encode_single(self.id, text);
+            (bytes, self, errors)
+        } else if self.id == 37 {
+            let (bytes, errors) = encode_iso2022(text);
+            (bytes, self, errors)
+        } else if self.id < 40 {
+            let (bytes, errors) = encode_east(self.id, text);
             (bytes, self, errors)
         } else {
             (Vec::new(), self, false)

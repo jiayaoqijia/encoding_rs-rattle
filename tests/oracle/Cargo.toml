@@ -5,6 +5,7 @@ version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-only"
 publish = false
+default-run = "oracle"
 
 [dependencies]
 encoding_rs = "=0.8.44"
