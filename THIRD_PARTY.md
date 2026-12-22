@@ -27,7 +27,7 @@ the standard, which are under the BSD 3-Clause license, in
 
 | Files | Have |
 |:--|:--|
-| `encoding_rs/specs/Data.antt` | The 28 tables of single-byte encodings, the indexes of the East Asian encodings (EUC-KR, gb18030 with its ranges, Big5, jis0208, jis0212 and the katakana of ISO-2022-JP), and the labels, as the crate has them |
+| `encoding_rs/specs/Data.antt` | The 28 tables of single-byte encodings, the indexes of the East Asian encodings (EUC-KR, gb18030 with its ranges, Big5, jis0208, jis0212 and the katakana of ISO-2022-JP), the reverse tables that `tools/generate.py` derives from those indexes, and the labels, as the crate has them |
 | `encoding_rs/src/tables.rt` | The same data, packed |
 
 These two files are under the GPL-3.0 and the BSD 3-Clause license, as their SPDX lines say. A program that contains

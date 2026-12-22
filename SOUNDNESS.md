@@ -23,6 +23,10 @@ every text.
 pieces in the code, and each piece is computed to be the definition's. That is computed in
 [`encoding_rs/proofs/Tables.antt`](encoding_rs/proofs/Tables.antt).
 
+**The encoders' reverse tables find what the standard's search finds**, for every character. They aren't part of the
+definition: [`encoding_rs/proofs/Reverse.antt`](encoding_rs/proofs/Reverse.antt) builds them from the definition's
+indexes, the checker computes that they are the code's, and lemmas show that a lookup in them is `first_at`.
+
 **They never panic, and always end.**
 
 **Every program that Bazel builds here has no undefined behaviour, whatever its input.** Those are the ones in

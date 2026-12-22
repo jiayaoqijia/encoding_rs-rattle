@@ -48,8 +48,7 @@
 > [!NOTE]
 > All 40 encodings are here: UTF-8, UTF-16LE, UTF-16BE, replacement, x-user-defined, the 28 single-byte encodings, and
 > Shift_JIS, EUC-JP, ISO-2022-JP, EUC-KR, GBK, gb18030 and Big5. The functions give a `String` or a `Vec<u8>`, not a
-> `Cow`, and there are no streaming decoders and encoders. Encoding into an East Asian encoding searches its table one
-> entry at a time, so it is slow.
+> `Cow`, and there are no streaming decoders and encoders.
 
 A web page, an e-mail or an old file says which encoding its bytes are in, by a label such as `latin1` or
 `Shift_JIS`. The [Encoding Standard](https://encoding.spec.whatwg.org) of WHATWG says which encoding each of 228 labels
@@ -81,7 +80,7 @@ let (text, _, errors) = sjis.decode(b"\x93\xfa\x96\x7b");          // "日本", 
 | The tables of the 28 single-byte encodings, the indexes of the East Asian ones and the 228 labels are those of the crate | [**Generated**](#the-definition-is-data) from the crate, and not proved |
 | The definition's decoders are the standard's | **Read** against it step by step, and **tested** |
 | All of it gives the same results as the Rust crate | **Tested**, on 10,216,920 decodings, 2,659,744 encodings and 25,016 labels |
-| UTF-16LE and windows-1252 decode in under 1.5 times the Rust crate's time, English UTF-8 and Shift_JIS in about 3 times, and Russian and Chinese UTF-8 in about 9 times; windows-1252 encodes in 2.4 times, and Shift_JIS in about 24 times | **Measured**, on one machine |
+| UTF-16LE and windows-1252 decode in under 1.5 times the Rust crate's time, English UTF-8 and Shift_JIS in about 3 times, and Russian and Chinese UTF-8 in about 9 times; windows-1252 encodes in 2.4 times, and Shift_JIS in under half the Rust crate's time | **Measured**, on one machine |
 
 ## Features
 
@@ -279,8 +278,8 @@ Lines, without comments and blank ones:
 
 | | Code | Contracts and specification | Proofs |
 |:--|--:|--:|--:|
-| Tables, names and labels | 6,383 | 6,578 | 176 |
-| The rest | 1,341 | 588 | 1,880 |
+| Tables, names and labels | 13,269 | 13,505 | 395 |
+| The rest | 1,490 | 599 | 2,698 |
 
 The tables needed no proof by hand: the proof checker computes that each of the 3,584 characters of the single-byte
 encodings and the 87,588 entries of the five East Asian indexes is no surrogate, that each piece of an index in the code
@@ -295,6 +294,14 @@ pointer, the search of the four-byte ranges of gb18030 follows the definition's 
 each encoder's search of an index follows the definition's `first_at` one entry at a time. The decoders' steps and the
 encoders of single characters needed almost nothing by hand, once the searches were shut so that the tactic doesn't
 open a recursion over 23,940 entries.
+
+The encoders then got reverse tables, and about 400 more lines of proof, with another 450 written by a program for
+the lookups in their pieces. For each of the five searches that the encoders make, a tree of the first pointer for
+each character is built in one pass over the index, in the definition's own terms, and laid out in two levels: for
+each block of 256 characters a number, and the blocks that have any character. The proof checker computes that
+layout and compares it with the tables of the code, in about a minute for all five. The lemmas show that a lookup in
+the two levels is a lookup in the tree, and that the tree finds what `first_at` finds, so the contracts still say
+`first_at`. Big5 has characters past U+FFFF, so its keys have 18 bits.
 
 The fast paths took most of the other proofs. A run of ASCII bytes is copied in one go, and its proof shows that the
 definition, given those bytes one at a time, gives them back unchanged. A stretch of valid UTF-8 is copied in one go
@@ -330,8 +337,9 @@ flowchart LR
 
 The 28 tables are one array of 3,584 numbers. To encode a character into a single-byte encoding, the code searches
 the encoding's 128 entries, where the crate has a faster reverse index. The East Asian decoders look a pair up in
-its index at once. Their encoders search the index from the front, up to 23,940 entries, where the crate has reverse
-tables and ranges; that is far slower for characters past ASCII, as the benchmarks show.
+its index at once, and their encoders look the character up in two levels of reverse tables: the number of its block
+of 256 characters, then its entry in that block, which is one more than its pointer, or 0 for none. The five reverse
+tables have 153,088 entries, which the code keeps as `u16`.
 
 The decoders and encoders take runs of ASCII 32 bytes at a time: `starts_ascii` compares 32 bytes with 0x80 in one
 AVX2 instruction, and `ascii_end` finds where the run ends. The run is then copied in one go, behind the same
@@ -414,7 +422,7 @@ is, in capitals, and 20 times with whitespace, random case and sometimes a byte 
 labels. All 12,901,680 results are those of the Rust crate 0.8.44. The [quickstart](#quickstart) has the commands.
 
 <details>
-<summary><b>Forty planted bugs that count, and the build refused each of them</b></summary>
+<summary><b>Forty-three planted bugs that count, and the build refused each of them</b></summary>
 
 A contract can be proved and still say too little. As a check on that, these bugs were planted one at a time:
 
@@ -454,21 +462,26 @@ A contract can be proved and still say too little. As a check on that, these bug
 | ISO-2022-JP takes ESC ( J for katakana | `iso_target` | an open goal: `result ≡ specs.iso_target lead b` |
 | ISO-2022-JP sets no error for an ESC at the end | `east_end` | an open goal: its contract's `error` |
 | EUC-KR encodes the trail byte one too low | `euc_kr_bytes` | an open goal: `out.new ≡ out.old ++ (specs.euc_kr_char c).0` |
-| The search of an index skips every other entry | `first_in` | a proof fails, with the search at 2 in 1 entry |
-| Shift_JIS searches one pointer short at the end | `sjis_pointer` | an open goal: `result ≡ specs.sjis_pointer c` |
+| gb18030 reads the block of its reverse table after the right one | `gb18030_pointer` | a proof fails, with the head 1 and the character 0 |
+| Big5 reads the heads of the reverse table of EUC-KR | `big5_pointer` | an open goal: the index `c / 256` may be 256 or more |
+| GBK and gb18030 encode by the reverse table of EUC-KR | `gb_bytes` | an open goal: `out.new ≡ out.old ++ (specs.gb_char extended c).0` |
+| Shift_JIS encodes by the pointers of jis0208 | `sjis_bytes` | an open goal: `out.new ≡ out.old ++ (specs.sjis_char c).0` |
+| EUC-JP encodes by the pointers of Shift_JIS | `euc_jp_bytes` | an open goal: a byte `p / 94 + 161` may be 256 or more |
 | ISO-2022-JP writes ESC ( I for Roman | `iso_bytes` | an open goal: `out.new ≡ out.old ++ (specs.iso_char state c).0` |
 | gb18030 writes the third of four bytes one too low | `gb_bytes` | an open goal: its contract's `out` |
 | Big5 takes the first pointer for every character | `big5_bytes` | an open goal: its contract's `out` and `error` |
 | ISO-2022-JP ends in Roman without the escape back | `encode_iso2022` | an open goal: `result.0 ≡ (specs.encode_iso 0 (characters_of text.now)).0` |
 
-Ten more were refused, but they aren't counted, since the refusal shows no value or goal that the bug makes false:
+Thirteen more were refused, but they aren't counted, since the refusal shows no value or goal that the bug makes false:
 a single-byte decoder that sets no error flag for a byte with no character, x-user-defined encoding U+F700 to U+F77F,
 the scan for ASCII taking the byte 0x80 one at a time, the UTF-8 decoder taking its fast path inside a character, and
 windows-1252 encoding copying all the rest of the text for a run of ASCII (refused because a proof names a step that
 the bug renamed or removed); the search for a label stopping before the last one, the test for 32 bytes of ASCII
 comparing with 0x81, a valid stretch of UTF-8 claiming one byte more, x-user-defined encoding keeping the last byte of
 a run, and the UTF-8 decoder skipping the byte after a broken one (refused because a proof names a number or a term
-that the bug changed).
+that the bug changed); the reverse table of EUC-KR giving one more than the pointer (refused because `grind` found no
+proof, with no values); and a generator that keeps the last pointer of a character, or that searches the two ranges of
+Shift_JIS in the other order (refused because the computed table is not the one that the index gives, with no values).
 
 Some proofs name the steps of the code, so a build also refuses a change there that does no harm. Each bug was
 therefore read against its contract too, and breaks it.
@@ -490,23 +503,24 @@ with AVX2, and the last column lets rustc assume it too.
 | French | windows-1252 `decode_without_bom_handling` | 5.09 ns | 3.56 ns | **3.55 ns** |
 | French | windows-1252 `encode` | 10.10 ns | **4.21 ns** | 4.25 ns |
 | Japanese | Shift_JIS `decode_without_bom_handling` | 28.1 ns | **9.05 ns** | 9.11 ns |
-| Japanese | Shift_JIS `encode` | 865 ns | 58.9 ns | **36.7 ns** |
+| Japanese | Shift_JIS `encode` | **15.4 ns** | 58.9 ns | 36.7 ns |
 
 These are the best of 5 runs of 21 each, all three columns in one job, on a shared cloud machine (Intel Xeon at 2.2
 GHz) that other jobs used at the same time. For valid UTF-8 the crate only checks the input, with its own checks of
 whole words, and hands it back without a copy. This one checks it with the standard library's `from_utf8`, whose
 automaton reads one byte at a time outside runs of ASCII, and copies it into a new `String`; that is most of the
-difference in the second row. To encode into Shift_JIS, this one searches the index of 8,836 characters from the front
-for each character past ASCII, and the crate looks most of them up.
+difference in the second row. To encode into Shift_JIS, this one looks each character up in two levels of a reverse
+table, which is faster on this text than the crate's encoder.
 `bazel run //bench` and `cargo run --release` in `bench/rust` time the same source.
 
 ## FAQ
 
-### Why is encoding into Shift_JIS so slow?
+### Why are the tables of the encoders checked by computation?
 
-The encoder searches the index for the character, one entry at a time, as the standard describes it. The crate has
-reverse tables and ranges for that, which would each need a proof that they find the same pointer. Decoding looks
-the pointer up at once.
+The standard defines each pointer as the first one in the index for the character, which is a search. The reverse
+tables make it a lookup, and a mistake in them would give a wrong pointer for some characters. So the proof builds
+the same tables from the index in the definition, and the checker compares them, entry by entry; a lemma joins the
+lookup to the search for every character at once.
 
 ### Is it ready for production?
 

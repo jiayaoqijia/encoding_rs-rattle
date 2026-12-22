@@ -7,9 +7,12 @@ mod Tables {𝓁} ⦃this_target : ThisTarget⦄ where
 
 from Rattle.encoding_rs.crate.contracts {𝓁} use
     tables-EUC_KR_INDEX_0-value, tables-EUC_KR_INDEX_1-value, tables-EUC_KR_INDEX_2-value, tables-GB18030_INDEX_0-value, tables-GB18030_INDEX_1-value, tables-GB18030_INDEX_2-value, tables-BIG5_INDEX_0-value, tables-BIG5_INDEX_1-value, tables-BIG5_INDEX_2-value, tables-JIS0208_INDEX_0-value, tables-JIS0208_INDEX_1-value, tables-JIS0212_INDEX_0-value, tables-JIS0212_INDEX_1-value, tables-RANGE_POINTERS-value, tables-RANGE_CODES-value, tables-KATAKANA_INDEX-value,
-    tables-LABEL_BYTES-value, tables-LABEL_ENCODINGS-value, tables-LABEL_STARTS-value, tables-SINGLES-value
+    tables-LABEL_BYTES-value, tables-LABEL_ENCODINGS-value, tables-LABEL_STARTS-value, tables-SINGLES-value,
+    tables-REV_BIG5_0-value, tables-REV_BIG5_1-value, tables-REV_BIG5_2-value, tables-REV_BIG5_3-value, tables-REV_BIG5_4-value, tables-REV_BIG5_5-value, tables-REV_BIG5_6-value, tables-REV_BIG5_7-value, tables-REV_BIG5_HEADS-value, tables-REV_EUC_KR_0-value, tables-REV_EUC_KR_1-value, tables-REV_EUC_KR_2-value, tables-REV_EUC_KR_3-value, tables-REV_EUC_KR_4-value, tables-REV_EUC_KR_HEADS-value, tables-REV_GB18030_0-value, tables-REV_GB18030_1-value, tables-REV_GB18030_2-value, tables-REV_GB18030_3-value, tables-REV_GB18030_4-value, tables-REV_GB18030_HEADS-value, tables-REV_JIS0208_0-value, tables-REV_JIS0208_1-value, tables-REV_JIS0208_2-value, tables-REV_JIS0208_3-value, tables-REV_JIS0208_HEADS-value, tables-REV_SJIS_0-value, tables-REV_SJIS_1-value, tables-REV_SJIS_2-value, tables-REV_SJIS_3-value, tables-REV_SJIS_HEADS-value
 from Rattle.encoding_rs.specs.Data use katakana_index, labels, singles, range_pointers, range_codes, euc_kr_index, gb18030_index, big5_index, jis0208_index, jis0212_index, euc_kr_index_0, euc_kr_index_1, euc_kr_index_2, gb18030_index_0, gb18030_index_1, gb18030_index_2, big5_index_0, big5_index_1, big5_index_2, jis0208_index_0, jis0208_index_1, jis0212_index_0, jis0212_index_1
 from Rattle.encoding_rs.specs use find_label, label_at, same_bytes
+from Rattle.encoding_rs.specs.Data use
+    big5_index_0, big5_index_1, big5_index_2, euc_kr_index_0, euc_kr_index_1, euc_kr_index_2, gb18030_index_0, gb18030_index_1, gb18030_index_2, jis0208_index_0, jis0208_index_1, rev_big5_0, rev_big5_1, rev_big5_2, rev_big5_3, rev_big5_4, rev_big5_5, rev_big5_6, rev_big5_7, rev_big5_blocks, rev_big5_heads, rev_euc_kr_0, rev_euc_kr_1, rev_euc_kr_2, rev_euc_kr_3, rev_euc_kr_4, rev_euc_kr_blocks, rev_euc_kr_heads, rev_gb18030_0, rev_gb18030_1, rev_gb18030_2, rev_gb18030_3, rev_gb18030_4, rev_gb18030_blocks, rev_gb18030_heads, rev_jis0208_0, rev_jis0208_1, rev_jis0208_2, rev_jis0208_3, rev_jis0208_blocks, rev_jis0208_heads, rev_sjis_0, rev_sjis_1, rev_sjis_2, rev_sjis_3, rev_sjis_blocks, rev_sjis_heads
 from Rattle.core.specs.Sequences.Slice use between
 from native.Bool use eqb
 from native.List use get_or, length
@@ -239,3 +242,294 @@ katakana_are = refl
 pub katakana_length : length katakana_index ≡ 63
 unfolding katakana_index
 katakana_length = refl
+
+-- The reverse tables of the encoders, and the bounds of the indexes that they leave out.
+-- ---- BEGIN reverse tables
+pub rev_euc_kr_heads_code : tables-REV_EUC_KR_HEADS-value ≡ rev_euc_kr_heads
+unfolding rev_euc_kr_heads
+rev_euc_kr_heads_code = refl
+
+pub rev_euc_kr_heads_length : length rev_euc_kr_heads ≡ 256
+unfolding rev_euc_kr_heads
+rev_euc_kr_heads_length = refl
+
+pub rev_euc_kr_length : length rev_euc_kr_blocks ≡ 37120
+unfolding rev_euc_kr_blocks rev_euc_kr_0 rev_euc_kr_1 rev_euc_kr_2 rev_euc_kr_3 rev_euc_kr_4
+rev_euc_kr_length = refl
+
+pub rev_euc_kr_parts : rev_euc_kr_blocks ≡ rev_euc_kr_0 ++ (rev_euc_kr_1 ++ (rev_euc_kr_2 ++ (rev_euc_kr_3 ++ rev_euc_kr_4)))
+unfolding rev_euc_kr_blocks
+rev_euc_kr_parts = refl
+
+pub rev_euc_kr_are_0 : tables-REV_EUC_KR_0-value ≡ rev_euc_kr_0
+unfolding rev_euc_kr_0
+rev_euc_kr_are_0 = refl
+
+pub rev_euc_kr_length_0 : length rev_euc_kr_0 ≡ 8192
+unfolding rev_euc_kr_0
+rev_euc_kr_length_0 = refl
+
+pub rev_euc_kr_are_1 : tables-REV_EUC_KR_1-value ≡ rev_euc_kr_1
+unfolding rev_euc_kr_1
+rev_euc_kr_are_1 = refl
+
+pub rev_euc_kr_length_1 : length rev_euc_kr_1 ≡ 8192
+unfolding rev_euc_kr_1
+rev_euc_kr_length_1 = refl
+
+pub rev_euc_kr_are_2 : tables-REV_EUC_KR_2-value ≡ rev_euc_kr_2
+unfolding rev_euc_kr_2
+rev_euc_kr_are_2 = refl
+
+pub rev_euc_kr_length_2 : length rev_euc_kr_2 ≡ 8192
+unfolding rev_euc_kr_2
+rev_euc_kr_length_2 = refl
+
+pub rev_euc_kr_are_3 : tables-REV_EUC_KR_3-value ≡ rev_euc_kr_3
+unfolding rev_euc_kr_3
+rev_euc_kr_are_3 = refl
+
+pub rev_euc_kr_length_3 : length rev_euc_kr_3 ≡ 8192
+unfolding rev_euc_kr_3
+rev_euc_kr_length_3 = refl
+
+pub rev_euc_kr_are_4 : tables-REV_EUC_KR_4-value ≡ rev_euc_kr_4
+unfolding rev_euc_kr_4
+rev_euc_kr_are_4 = refl
+
+pub rev_euc_kr_length_4 : length rev_euc_kr_4 ≡ 4352
+unfolding rev_euc_kr_4
+rev_euc_kr_length_4 = refl
+
+pub rev_gb18030_heads_code : tables-REV_GB18030_HEADS-value ≡ rev_gb18030_heads
+unfolding rev_gb18030_heads
+rev_gb18030_heads_code = refl
+
+pub rev_gb18030_heads_length : length rev_gb18030_heads ≡ 256
+unfolding rev_gb18030_heads
+rev_gb18030_heads_length = refl
+
+pub rev_gb18030_length : length rev_gb18030_blocks ≡ 33280
+unfolding rev_gb18030_blocks rev_gb18030_0 rev_gb18030_1 rev_gb18030_2 rev_gb18030_3 rev_gb18030_4
+rev_gb18030_length = refl
+
+pub rev_gb18030_parts : rev_gb18030_blocks ≡ rev_gb18030_0 ++ (rev_gb18030_1 ++ (rev_gb18030_2 ++ (rev_gb18030_3 ++ rev_gb18030_4)))
+unfolding rev_gb18030_blocks
+rev_gb18030_parts = refl
+
+pub rev_gb18030_are_0 : tables-REV_GB18030_0-value ≡ rev_gb18030_0
+unfolding rev_gb18030_0
+rev_gb18030_are_0 = refl
+
+pub rev_gb18030_length_0 : length rev_gb18030_0 ≡ 8192
+unfolding rev_gb18030_0
+rev_gb18030_length_0 = refl
+
+pub rev_gb18030_are_1 : tables-REV_GB18030_1-value ≡ rev_gb18030_1
+unfolding rev_gb18030_1
+rev_gb18030_are_1 = refl
+
+pub rev_gb18030_length_1 : length rev_gb18030_1 ≡ 8192
+unfolding rev_gb18030_1
+rev_gb18030_length_1 = refl
+
+pub rev_gb18030_are_2 : tables-REV_GB18030_2-value ≡ rev_gb18030_2
+unfolding rev_gb18030_2
+rev_gb18030_are_2 = refl
+
+pub rev_gb18030_length_2 : length rev_gb18030_2 ≡ 8192
+unfolding rev_gb18030_2
+rev_gb18030_length_2 = refl
+
+pub rev_gb18030_are_3 : tables-REV_GB18030_3-value ≡ rev_gb18030_3
+unfolding rev_gb18030_3
+rev_gb18030_are_3 = refl
+
+pub rev_gb18030_length_3 : length rev_gb18030_3 ≡ 8192
+unfolding rev_gb18030_3
+rev_gb18030_length_3 = refl
+
+pub rev_gb18030_are_4 : tables-REV_GB18030_4-value ≡ rev_gb18030_4
+unfolding rev_gb18030_4
+rev_gb18030_are_4 = refl
+
+pub rev_gb18030_length_4 : length rev_gb18030_4 ≡ 512
+unfolding rev_gb18030_4
+rev_gb18030_length_4 = refl
+
+pub rev_big5_heads_code : tables-REV_BIG5_HEADS-value ≡ rev_big5_heads
+unfolding rev_big5_heads
+rev_big5_heads_code = refl
+
+pub rev_big5_heads_length : length rev_big5_heads ≡ 1024
+unfolding rev_big5_heads
+rev_big5_heads_length = refl
+
+pub rev_big5_length : length rev_big5_blocks ≡ 58368
+unfolding rev_big5_blocks rev_big5_0 rev_big5_1 rev_big5_2 rev_big5_3 rev_big5_4 rev_big5_5 rev_big5_6 rev_big5_7
+rev_big5_length = refl
+
+pub rev_big5_parts : rev_big5_blocks ≡ rev_big5_0 ++ (rev_big5_1 ++ (rev_big5_2 ++ (rev_big5_3 ++ (rev_big5_4 ++ (rev_big5_5 ++ (rev_big5_6 ++ rev_big5_7))))))
+unfolding rev_big5_blocks
+rev_big5_parts = refl
+
+pub rev_big5_are_0 : tables-REV_BIG5_0-value ≡ rev_big5_0
+unfolding rev_big5_0
+rev_big5_are_0 = refl
+
+pub rev_big5_length_0 : length rev_big5_0 ≡ 8192
+unfolding rev_big5_0
+rev_big5_length_0 = refl
+
+pub rev_big5_are_1 : tables-REV_BIG5_1-value ≡ rev_big5_1
+unfolding rev_big5_1
+rev_big5_are_1 = refl
+
+pub rev_big5_length_1 : length rev_big5_1 ≡ 8192
+unfolding rev_big5_1
+rev_big5_length_1 = refl
+
+pub rev_big5_are_2 : tables-REV_BIG5_2-value ≡ rev_big5_2
+unfolding rev_big5_2
+rev_big5_are_2 = refl
+
+pub rev_big5_length_2 : length rev_big5_2 ≡ 8192
+unfolding rev_big5_2
+rev_big5_length_2 = refl
+
+pub rev_big5_are_3 : tables-REV_BIG5_3-value ≡ rev_big5_3
+unfolding rev_big5_3
+rev_big5_are_3 = refl
+
+pub rev_big5_length_3 : length rev_big5_3 ≡ 8192
+unfolding rev_big5_3
+rev_big5_length_3 = refl
+
+pub rev_big5_are_4 : tables-REV_BIG5_4-value ≡ rev_big5_4
+unfolding rev_big5_4
+rev_big5_are_4 = refl
+
+pub rev_big5_length_4 : length rev_big5_4 ≡ 8192
+unfolding rev_big5_4
+rev_big5_length_4 = refl
+
+pub rev_big5_are_5 : tables-REV_BIG5_5-value ≡ rev_big5_5
+unfolding rev_big5_5
+rev_big5_are_5 = refl
+
+pub rev_big5_length_5 : length rev_big5_5 ≡ 8192
+unfolding rev_big5_5
+rev_big5_length_5 = refl
+
+pub rev_big5_are_6 : tables-REV_BIG5_6-value ≡ rev_big5_6
+unfolding rev_big5_6
+rev_big5_are_6 = refl
+
+pub rev_big5_length_6 : length rev_big5_6 ≡ 8192
+unfolding rev_big5_6
+rev_big5_length_6 = refl
+
+pub rev_big5_are_7 : tables-REV_BIG5_7-value ≡ rev_big5_7
+unfolding rev_big5_7
+rev_big5_are_7 = refl
+
+pub rev_big5_length_7 : length rev_big5_7 ≡ 1024
+unfolding rev_big5_7
+rev_big5_length_7 = refl
+
+pub rev_jis0208_heads_code : tables-REV_JIS0208_HEADS-value ≡ rev_jis0208_heads
+unfolding rev_jis0208_heads
+rev_jis0208_heads_code = refl
+
+pub rev_jis0208_heads_length : length rev_jis0208_heads ≡ 256
+unfolding rev_jis0208_heads
+rev_jis0208_heads_length = refl
+
+pub rev_jis0208_length : length rev_jis0208_blocks ≡ 25088
+unfolding rev_jis0208_blocks rev_jis0208_0 rev_jis0208_1 rev_jis0208_2 rev_jis0208_3
+rev_jis0208_length = refl
+
+pub rev_jis0208_parts : rev_jis0208_blocks ≡ rev_jis0208_0 ++ (rev_jis0208_1 ++ (rev_jis0208_2 ++ rev_jis0208_3))
+unfolding rev_jis0208_blocks
+rev_jis0208_parts = refl
+
+pub rev_jis0208_are_0 : tables-REV_JIS0208_0-value ≡ rev_jis0208_0
+unfolding rev_jis0208_0
+rev_jis0208_are_0 = refl
+
+pub rev_jis0208_length_0 : length rev_jis0208_0 ≡ 8192
+unfolding rev_jis0208_0
+rev_jis0208_length_0 = refl
+
+pub rev_jis0208_are_1 : tables-REV_JIS0208_1-value ≡ rev_jis0208_1
+unfolding rev_jis0208_1
+rev_jis0208_are_1 = refl
+
+pub rev_jis0208_length_1 : length rev_jis0208_1 ≡ 8192
+unfolding rev_jis0208_1
+rev_jis0208_length_1 = refl
+
+pub rev_jis0208_are_2 : tables-REV_JIS0208_2-value ≡ rev_jis0208_2
+unfolding rev_jis0208_2
+rev_jis0208_are_2 = refl
+
+pub rev_jis0208_length_2 : length rev_jis0208_2 ≡ 8192
+unfolding rev_jis0208_2
+rev_jis0208_length_2 = refl
+
+pub rev_jis0208_are_3 : tables-REV_JIS0208_3-value ≡ rev_jis0208_3
+unfolding rev_jis0208_3
+rev_jis0208_are_3 = refl
+
+pub rev_jis0208_length_3 : length rev_jis0208_3 ≡ 512
+unfolding rev_jis0208_3
+rev_jis0208_length_3 = refl
+
+pub rev_sjis_heads_code : tables-REV_SJIS_HEADS-value ≡ rev_sjis_heads
+unfolding rev_sjis_heads
+rev_sjis_heads_code = refl
+
+pub rev_sjis_heads_length : length rev_sjis_heads ≡ 256
+unfolding rev_sjis_heads
+rev_sjis_heads_length = refl
+
+pub rev_sjis_length : length rev_sjis_blocks ≡ 25088
+unfolding rev_sjis_blocks rev_sjis_0 rev_sjis_1 rev_sjis_2 rev_sjis_3
+rev_sjis_length = refl
+
+pub rev_sjis_parts : rev_sjis_blocks ≡ rev_sjis_0 ++ (rev_sjis_1 ++ (rev_sjis_2 ++ rev_sjis_3))
+unfolding rev_sjis_blocks
+rev_sjis_parts = refl
+
+pub rev_sjis_are_0 : tables-REV_SJIS_0-value ≡ rev_sjis_0
+unfolding rev_sjis_0
+rev_sjis_are_0 = refl
+
+pub rev_sjis_length_0 : length rev_sjis_0 ≡ 8192
+unfolding rev_sjis_0
+rev_sjis_length_0 = refl
+
+pub rev_sjis_are_1 : tables-REV_SJIS_1-value ≡ rev_sjis_1
+unfolding rev_sjis_1
+rev_sjis_are_1 = refl
+
+pub rev_sjis_length_1 : length rev_sjis_1 ≡ 8192
+unfolding rev_sjis_1
+rev_sjis_length_1 = refl
+
+pub rev_sjis_are_2 : tables-REV_SJIS_2-value ≡ rev_sjis_2
+unfolding rev_sjis_2
+rev_sjis_are_2 = refl
+
+pub rev_sjis_length_2 : length rev_sjis_2 ≡ 8192
+unfolding rev_sjis_2
+rev_sjis_length_2 = refl
+
+pub rev_sjis_are_3 : tables-REV_SJIS_3-value ≡ rev_sjis_3
+unfolding rev_sjis_3
+rev_sjis_are_3 = refl
+
+pub rev_sjis_length_3 : length rev_sjis_3 ≡ 512
+unfolding rev_sjis_3
+rev_sjis_length_3 = refl
+-- ---- END reverse tables

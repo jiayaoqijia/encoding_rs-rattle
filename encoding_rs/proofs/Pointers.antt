@@ -1,0 +1,476 @@
+-- Copyright 2026 The encoding_rs-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The goals of the encoders' lookups in the reverse tables, written by a program from the list of tables.
+from RattleGenerated.Prelude use ThisTarget
+mod Pointers ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use None, Some, inl, inr
+from Rattle.encoding_rs.crate.needs use
+    rev_euc_kr_at-returns-goal, euc_kr_pointer-returns-then-c-ge65536-goal, euc_kr_pointer-returns-then-h-eq0-goal, euc_kr_pointer-returns-goal, euc_kr_pointer-returns-clause-bound-goal, rev_gb18030_at-returns-goal, gb18030_pointer-returns-then-c-ge65536-goal, gb18030_pointer-returns-then-h-eq0-goal, gb18030_pointer-returns-goal, gb18030_pointer-returns-clause-bound-goal, rev_big5_at-returns-goal, big5_pointer-returns-then-c-ge262144-goal, big5_pointer-returns-then-h-eq0-goal, big5_pointer-returns-goal, big5_pointer-returns-clause-bound-goal, rev_jis0208_at-returns-goal, jis0208_pointer-returns-then-c-ge65536-goal, jis0208_pointer-returns-then-h-eq0-goal, jis0208_pointer-returns-goal, jis0208_pointer-returns-clause-bound-goal, rev_sjis_at-returns-goal, sjis_pointer-returns-then-c-ge65536-goal, sjis_pointer-returns-then-h-eq0-goal, sjis_pointer-returns-goal, sjis_pointer-returns-clause-bound-goal
+from Rattle.encoding_rs.crate.proofs.Lemmas use got, or_back, or_front, past_end
+from Rattle.encoding_rs.crate.proofs.Tables use
+    rev_big5_are_0, rev_big5_are_1, rev_big5_are_2, rev_big5_are_3, rev_big5_are_4, rev_big5_are_5, rev_big5_are_6, rev_big5_are_7, rev_big5_heads_code, rev_big5_length, rev_big5_length_0, rev_big5_length_1, rev_big5_length_2, rev_big5_length_3, rev_big5_length_4, rev_big5_length_5, rev_big5_length_6, rev_big5_length_7, rev_big5_parts, rev_euc_kr_are_0, rev_euc_kr_are_1, rev_euc_kr_are_2, rev_euc_kr_are_3, rev_euc_kr_are_4, rev_euc_kr_heads_code, rev_euc_kr_length, rev_euc_kr_length_0, rev_euc_kr_length_1, rev_euc_kr_length_2, rev_euc_kr_length_3, rev_euc_kr_length_4, rev_euc_kr_parts, rev_gb18030_are_0, rev_gb18030_are_1, rev_gb18030_are_2, rev_gb18030_are_3, rev_gb18030_are_4, rev_gb18030_heads_code, rev_gb18030_length, rev_gb18030_length_0, rev_gb18030_length_1, rev_gb18030_length_2, rev_gb18030_length_3, rev_gb18030_length_4, rev_gb18030_parts, rev_jis0208_are_0, rev_jis0208_are_1, rev_jis0208_are_2, rev_jis0208_are_3, rev_jis0208_heads_code, rev_jis0208_length, rev_jis0208_length_0, rev_jis0208_length_1, rev_jis0208_length_2, rev_jis0208_length_3, rev_jis0208_parts, rev_sjis_are_0, rev_sjis_are_1, rev_sjis_are_2, rev_sjis_are_3, rev_sjis_heads_code, rev_sjis_length, rev_sjis_length_0, rev_sjis_length_1, rev_sjis_length_2, rev_sjis_length_3, rev_sjis_parts
+from Rattle.encoding_rs.crate.proofs.Reverse use
+    first_above, first_bound, found_head, none_head, sjis_above, sjis_bound, euc_kr_below, gb18030_below, big5_below, jis0208_below,
+    rev_euc_kr_finds, rev_gb18030_finds, rev_big5_finds, rev_jis0208_finds, rev_sjis_finds
+from Rattle.encoding_rs.specs use first_at, sjis_pointer
+from Rattle.encoding_rs.specs.Data use euc_kr_index, gb18030_index, big5_index, jis0208_index,
+    rev_big5_0, rev_big5_1, rev_big5_2, rev_big5_3, rev_big5_4, rev_big5_5, rev_big5_6, rev_big5_7, rev_big5_blocks, rev_big5_heads, rev_euc_kr_0, rev_euc_kr_1, rev_euc_kr_2, rev_euc_kr_3, rev_euc_kr_4, rev_euc_kr_blocks, rev_euc_kr_heads, rev_gb18030_0, rev_gb18030_1, rev_gb18030_2, rev_gb18030_3, rev_gb18030_4, rev_gb18030_blocks, rev_gb18030_heads, rev_jis0208_0, rev_jis0208_1, rev_jis0208_2, rev_jis0208_3, rev_jis0208_blocks, rev_jis0208_heads, rev_sjis_0, rev_sjis_1, rev_sjis_2, rev_sjis_3, rev_sjis_blocks, rev_sjis_heads
+from native.List use get_elem?, get_or, length
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub rev_euc_kr_at-returns {𝓁} : rev_euc_kr_at-returns-goal {𝓁}
+rev_euc_kr_at-returns known =
+    let p = known.args.p in
+    elim known.if-p-lt8192.branch [
+      | inl w0 ↦
+        let at : get_or rev_euc_kr_blocks p 0 ≡ get_or rev_euc_kr_0 p 0 =
+          ap (λ t. get_or t p 0) (rev_euc_kr_parts {𝓁}) ∙
+          or_front rev_euc_kr_0 _ p (omega (w0.if-p-lt8192.is, rev_euc_kr_length_0 {𝓁})) in
+        w0.value-is ∙ sym (at ∙ got rev_euc_kr_0 p 0 w0.element-value.value
+          (subst (λ t. get_elem? t p ≡ Some w0.element-value.value) (rev_euc_kr_are_0 {𝓁}) w0.element-value.is))
+      | inr w0 ↦ w0.value-is ∙
+        elim w0.if-p-lt16384.branch [
+          | inl w1 ↦
+            let at : get_or rev_euc_kr_blocks p 0 ≡ get_or rev_euc_kr_1 (p - 8192) 0 =
+              ap (λ t. get_or t p 0) (rev_euc_kr_parts {𝓁}) ∙
+              or_back _ _ p 8192 (p - 8192) (rev_euc_kr_length_0 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is)) ∙
+              or_front rev_euc_kr_1 _ (p - 8192) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, rev_euc_kr_length_1 {𝓁})) in
+            w1.value-is ∙ sym (at ∙ got rev_euc_kr_1 (p - 8192) 0 w1.element-value.value
+              (subst (λ t. get_elem? t (p - 8192) ≡ Some w1.element-value.value) (rev_euc_kr_are_1 {𝓁}) w1.element-value.is))
+          | inr w1 ↦ w1.value-is ∙
+            elim w1.if-p-lt24576.branch [
+              | inl w2 ↦
+                let at : get_or rev_euc_kr_blocks p 0 ≡ get_or rev_euc_kr_2 (p - 16384) 0 =
+                  ap (λ t. get_or t p 0) (rev_euc_kr_parts {𝓁}) ∙
+                  or_back _ _ p 8192 (p - 8192) (rev_euc_kr_length_0 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is)) ∙
+                  or_back _ _ (p - 8192) 8192 (p - 16384) (rev_euc_kr_length_1 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is)) ∙
+                  or_front rev_euc_kr_2 _ (p - 16384) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, rev_euc_kr_length_2 {𝓁})) in
+                w2.value-is ∙ sym (at ∙ got rev_euc_kr_2 (p - 16384) 0 w2.element-value.value
+                  (subst (λ t. get_elem? t (p - 16384) ≡ Some w2.element-value.value) (rev_euc_kr_are_2 {𝓁}) w2.element-value.is))
+              | inr w2 ↦ w2.value-is ∙
+                elim w2.if-p-lt32768.branch [
+                  | inl w3 ↦
+                    let at : get_or rev_euc_kr_blocks p 0 ≡ get_or rev_euc_kr_3 (p - 24576) 0 =
+                      ap (λ t. get_or t p 0) (rev_euc_kr_parts {𝓁}) ∙
+                      or_back _ _ p 8192 (p - 8192) (rev_euc_kr_length_0 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is)) ∙
+                      or_back _ _ (p - 8192) 8192 (p - 16384) (rev_euc_kr_length_1 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is)) ∙
+                      or_back _ _ (p - 16384) 8192 (p - 24576) (rev_euc_kr_length_2 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is)) ∙
+                      or_front rev_euc_kr_3 _ (p - 24576) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, rev_euc_kr_length_3 {𝓁})) in
+                    w3.value-is ∙ sym (at ∙ got rev_euc_kr_3 (p - 24576) 0 w3.element-value.value
+                      (subst (λ t. get_elem? t (p - 24576) ≡ Some w3.element-value.value) (rev_euc_kr_are_3 {𝓁}) w3.element-value.is))
+                  | inr w3 ↦ w3.value-is ∙
+                    elim w3.if-p-lt37120.branch [
+                      | inl w4 ↦
+                        let at : get_or rev_euc_kr_blocks p 0 ≡ get_or rev_euc_kr_4 (p - 32768) 0 =
+                          ap (λ t. get_or t p 0) (rev_euc_kr_parts {𝓁}) ∙
+                          or_back _ _ p 8192 (p - 8192) (rev_euc_kr_length_0 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt37120.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt37120.is)) ∙
+                          or_back _ _ (p - 8192) 8192 (p - 16384) (rev_euc_kr_length_1 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt37120.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt37120.is)) ∙
+                          or_back _ _ (p - 16384) 8192 (p - 24576) (rev_euc_kr_length_2 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt37120.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt37120.is)) ∙
+                          or_back _ _ (p - 24576) 8192 (p - 32768) (rev_euc_kr_length_3 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt37120.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt37120.is)) in
+                        w4.value-is ∙ sym (at ∙ got rev_euc_kr_4 (p - 32768) 0 w4.element-value.value
+                          (subst (λ t. get_elem? t (p - 32768) ≡ Some w4.element-value.value) (rev_euc_kr_are_4 {𝓁}) w4.element-value.is))
+                      | inr w4 ↦ w4.value-is ∙ sym (past_end rev_euc_kr_blocks p (omega (rev_euc_kr_length {𝓁}, w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt37120.is)))
+                    ]
+                ]
+            ]
+        ]
+    ]
+
+pub euc_kr_pointer-returns-then-c-ge65536 {𝓁} : euc_kr_pointer-returns-then-c-ge65536-goal {𝓁}
+euc_kr_pointer-returns-then-c-ge65536 known = sym (first_above euc_kr_index known.args.c 0 23750 65536 euc_kr_below known.if-c-ge65536.is (omega))
+
+pub euc_kr_pointer-returns-then-h-eq0 {𝓁} : euc_kr_pointer-returns-then-h-eq0-goal {𝓁}
+euc_kr_pointer-returns-then-h-eq0 known =
+    let c = known.args.c in
+    let head : get_or rev_euc_kr_heads (c / 256) 0 ≡ 0 =
+        got rev_euc_kr_heads (c / 256) 0 known.element-value.value
+          (subst (λ t. get_elem? t (c / 256) ≡ Some known.element-value.value) (rev_euc_kr_heads_code {𝓁}) known.element-value.is)
+        ∙ sym known.h.is ∙ known.if-h-eq0.is in
+    none_head rev_euc_kr_heads rev_euc_kr_blocks _ c (rev_euc_kr_finds c (omega known.if-c-ge65536.is)) head
+
+pub euc_kr_pointer-returns {𝓁} : euc_kr_pointer-returns-goal {𝓁}
+euc_kr_pointer-returns known =
+    let c = known.args.c in
+    let head : get_or rev_euc_kr_heads (c / 256) 0 ≡ known.h.result =
+        got rev_euc_kr_heads (c / 256) 0 known.element-value.value
+          (subst (λ t. get_elem? t (c / 256) ≡ Some known.element-value.value) (rev_euc_kr_heads_code {𝓁}) known.element-value.is)
+        ∙ sym known.h.is in
+    let found = found_head rev_euc_kr_heads rev_euc_kr_blocks _ c known.h.result _ known.rev_euc_kr_at-v.result
+        (rev_euc_kr_finds c (omega known.if-c-ge65536.is)) head known.if-h-eq0.is (sym known.rev_euc_kr_at-v.ensures.value) (omega) in
+    elim known.if-v-eq0.branch [
+      | inl way ↦ grind (way.value-is, found.0 way.if-v-eq0.is)
+      | inr way ↦ grind (way.value-is, found.1 way.if-v-eq0.is)
+    ]
+
+pub euc_kr_pointer-returns-clause-bound {𝓁} : euc_kr_pointer-returns-clause-bound-goal {𝓁}
+euc_kr_pointer-returns-clause-bound known = λ p e. first_bound euc_kr_index known.args.c 0 23750 p (sym (euc_kr_pointer-returns known) ∙ e)
+
+pub rev_gb18030_at-returns {𝓁} : rev_gb18030_at-returns-goal {𝓁}
+rev_gb18030_at-returns known =
+    let p = known.args.p in
+    elim known.if-p-lt8192.branch [
+      | inl w0 ↦
+        let at : get_or rev_gb18030_blocks p 0 ≡ get_or rev_gb18030_0 p 0 =
+          ap (λ t. get_or t p 0) (rev_gb18030_parts {𝓁}) ∙
+          or_front rev_gb18030_0 _ p (omega (w0.if-p-lt8192.is, rev_gb18030_length_0 {𝓁})) in
+        w0.value-is ∙ sym (at ∙ got rev_gb18030_0 p 0 w0.element-value.value
+          (subst (λ t. get_elem? t p ≡ Some w0.element-value.value) (rev_gb18030_are_0 {𝓁}) w0.element-value.is))
+      | inr w0 ↦ w0.value-is ∙
+        elim w0.if-p-lt16384.branch [
+          | inl w1 ↦
+            let at : get_or rev_gb18030_blocks p 0 ≡ get_or rev_gb18030_1 (p - 8192) 0 =
+              ap (λ t. get_or t p 0) (rev_gb18030_parts {𝓁}) ∙
+              or_back _ _ p 8192 (p - 8192) (rev_gb18030_length_0 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is)) ∙
+              or_front rev_gb18030_1 _ (p - 8192) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, rev_gb18030_length_1 {𝓁})) in
+            w1.value-is ∙ sym (at ∙ got rev_gb18030_1 (p - 8192) 0 w1.element-value.value
+              (subst (λ t. get_elem? t (p - 8192) ≡ Some w1.element-value.value) (rev_gb18030_are_1 {𝓁}) w1.element-value.is))
+          | inr w1 ↦ w1.value-is ∙
+            elim w1.if-p-lt24576.branch [
+              | inl w2 ↦
+                let at : get_or rev_gb18030_blocks p 0 ≡ get_or rev_gb18030_2 (p - 16384) 0 =
+                  ap (λ t. get_or t p 0) (rev_gb18030_parts {𝓁}) ∙
+                  or_back _ _ p 8192 (p - 8192) (rev_gb18030_length_0 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is)) ∙
+                  or_back _ _ (p - 8192) 8192 (p - 16384) (rev_gb18030_length_1 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is)) ∙
+                  or_front rev_gb18030_2 _ (p - 16384) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, rev_gb18030_length_2 {𝓁})) in
+                w2.value-is ∙ sym (at ∙ got rev_gb18030_2 (p - 16384) 0 w2.element-value.value
+                  (subst (λ t. get_elem? t (p - 16384) ≡ Some w2.element-value.value) (rev_gb18030_are_2 {𝓁}) w2.element-value.is))
+              | inr w2 ↦ w2.value-is ∙
+                elim w2.if-p-lt32768.branch [
+                  | inl w3 ↦
+                    let at : get_or rev_gb18030_blocks p 0 ≡ get_or rev_gb18030_3 (p - 24576) 0 =
+                      ap (λ t. get_or t p 0) (rev_gb18030_parts {𝓁}) ∙
+                      or_back _ _ p 8192 (p - 8192) (rev_gb18030_length_0 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is)) ∙
+                      or_back _ _ (p - 8192) 8192 (p - 16384) (rev_gb18030_length_1 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is)) ∙
+                      or_back _ _ (p - 16384) 8192 (p - 24576) (rev_gb18030_length_2 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is)) ∙
+                      or_front rev_gb18030_3 _ (p - 24576) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, rev_gb18030_length_3 {𝓁})) in
+                    w3.value-is ∙ sym (at ∙ got rev_gb18030_3 (p - 24576) 0 w3.element-value.value
+                      (subst (λ t. get_elem? t (p - 24576) ≡ Some w3.element-value.value) (rev_gb18030_are_3 {𝓁}) w3.element-value.is))
+                  | inr w3 ↦ w3.value-is ∙
+                    elim w3.if-p-lt33280.branch [
+                      | inl w4 ↦
+                        let at : get_or rev_gb18030_blocks p 0 ≡ get_or rev_gb18030_4 (p - 32768) 0 =
+                          ap (λ t. get_or t p 0) (rev_gb18030_parts {𝓁}) ∙
+                          or_back _ _ p 8192 (p - 8192) (rev_gb18030_length_0 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt33280.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt33280.is)) ∙
+                          or_back _ _ (p - 8192) 8192 (p - 16384) (rev_gb18030_length_1 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt33280.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt33280.is)) ∙
+                          or_back _ _ (p - 16384) 8192 (p - 24576) (rev_gb18030_length_2 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt33280.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt33280.is)) ∙
+                          or_back _ _ (p - 24576) 8192 (p - 32768) (rev_gb18030_length_3 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt33280.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt33280.is)) in
+                        w4.value-is ∙ sym (at ∙ got rev_gb18030_4 (p - 32768) 0 w4.element-value.value
+                          (subst (λ t. get_elem? t (p - 32768) ≡ Some w4.element-value.value) (rev_gb18030_are_4 {𝓁}) w4.element-value.is))
+                      | inr w4 ↦ w4.value-is ∙ sym (past_end rev_gb18030_blocks p (omega (rev_gb18030_length {𝓁}, w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt33280.is)))
+                    ]
+                ]
+            ]
+        ]
+    ]
+
+pub gb18030_pointer-returns-then-c-ge65536 {𝓁} : gb18030_pointer-returns-then-c-ge65536-goal {𝓁}
+gb18030_pointer-returns-then-c-ge65536 known = sym (first_above gb18030_index known.args.c 0 23940 65536 gb18030_below known.if-c-ge65536.is (omega))
+
+pub gb18030_pointer-returns-then-h-eq0 {𝓁} : gb18030_pointer-returns-then-h-eq0-goal {𝓁}
+gb18030_pointer-returns-then-h-eq0 known =
+    let c = known.args.c in
+    let head : get_or rev_gb18030_heads (c / 256) 0 ≡ 0 =
+        got rev_gb18030_heads (c / 256) 0 known.element-value.value
+          (subst (λ t. get_elem? t (c / 256) ≡ Some known.element-value.value) (rev_gb18030_heads_code {𝓁}) known.element-value.is)
+        ∙ sym known.h.is ∙ known.if-h-eq0.is in
+    none_head rev_gb18030_heads rev_gb18030_blocks _ c (rev_gb18030_finds c (omega known.if-c-ge65536.is)) head
+
+pub gb18030_pointer-returns {𝓁} : gb18030_pointer-returns-goal {𝓁}
+gb18030_pointer-returns known =
+    let c = known.args.c in
+    let head : get_or rev_gb18030_heads (c / 256) 0 ≡ known.h.result =
+        got rev_gb18030_heads (c / 256) 0 known.element-value.value
+          (subst (λ t. get_elem? t (c / 256) ≡ Some known.element-value.value) (rev_gb18030_heads_code {𝓁}) known.element-value.is)
+        ∙ sym known.h.is in
+    let found = found_head rev_gb18030_heads rev_gb18030_blocks _ c known.h.result _ known.rev_gb18030_at-v.result
+        (rev_gb18030_finds c (omega known.if-c-ge65536.is)) head known.if-h-eq0.is (sym known.rev_gb18030_at-v.ensures.value) (omega) in
+    elim known.if-v-eq0.branch [
+      | inl way ↦ grind (way.value-is, found.0 way.if-v-eq0.is)
+      | inr way ↦ grind (way.value-is, found.1 way.if-v-eq0.is)
+    ]
+
+pub gb18030_pointer-returns-clause-bound {𝓁} : gb18030_pointer-returns-clause-bound-goal {𝓁}
+gb18030_pointer-returns-clause-bound known = λ p e. first_bound gb18030_index known.args.c 0 23940 p (sym (gb18030_pointer-returns known) ∙ e)
+
+pub rev_big5_at-returns {𝓁} : rev_big5_at-returns-goal {𝓁}
+rev_big5_at-returns known =
+    let p = known.args.p in
+    elim known.if-p-lt8192.branch [
+      | inl w0 ↦
+        let at : get_or rev_big5_blocks p 0 ≡ get_or rev_big5_0 p 0 =
+          ap (λ t. get_or t p 0) (rev_big5_parts {𝓁}) ∙
+          or_front rev_big5_0 _ p (omega (w0.if-p-lt8192.is, rev_big5_length_0 {𝓁})) in
+        w0.value-is ∙ sym (at ∙ got rev_big5_0 p 0 w0.element-value.value
+          (subst (λ t. get_elem? t p ≡ Some w0.element-value.value) (rev_big5_are_0 {𝓁}) w0.element-value.is))
+      | inr w0 ↦ w0.value-is ∙
+        elim w0.if-p-lt16384.branch [
+          | inl w1 ↦
+            let at : get_or rev_big5_blocks p 0 ≡ get_or rev_big5_1 (p - 8192) 0 =
+              ap (λ t. get_or t p 0) (rev_big5_parts {𝓁}) ∙
+              or_back _ _ p 8192 (p - 8192) (rev_big5_length_0 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is)) ∙
+              or_front rev_big5_1 _ (p - 8192) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, rev_big5_length_1 {𝓁})) in
+            w1.value-is ∙ sym (at ∙ got rev_big5_1 (p - 8192) 0 w1.element-value.value
+              (subst (λ t. get_elem? t (p - 8192) ≡ Some w1.element-value.value) (rev_big5_are_1 {𝓁}) w1.element-value.is))
+          | inr w1 ↦ w1.value-is ∙
+            elim w1.if-p-lt24576.branch [
+              | inl w2 ↦
+                let at : get_or rev_big5_blocks p 0 ≡ get_or rev_big5_2 (p - 16384) 0 =
+                  ap (λ t. get_or t p 0) (rev_big5_parts {𝓁}) ∙
+                  or_back _ _ p 8192 (p - 8192) (rev_big5_length_0 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is)) ∙
+                  or_back _ _ (p - 8192) 8192 (p - 16384) (rev_big5_length_1 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is)) ∙
+                  or_front rev_big5_2 _ (p - 16384) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, rev_big5_length_2 {𝓁})) in
+                w2.value-is ∙ sym (at ∙ got rev_big5_2 (p - 16384) 0 w2.element-value.value
+                  (subst (λ t. get_elem? t (p - 16384) ≡ Some w2.element-value.value) (rev_big5_are_2 {𝓁}) w2.element-value.is))
+              | inr w2 ↦ w2.value-is ∙
+                elim w2.if-p-lt32768.branch [
+                  | inl w3 ↦
+                    let at : get_or rev_big5_blocks p 0 ≡ get_or rev_big5_3 (p - 24576) 0 =
+                      ap (λ t. get_or t p 0) (rev_big5_parts {𝓁}) ∙
+                      or_back _ _ p 8192 (p - 8192) (rev_big5_length_0 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is)) ∙
+                      or_back _ _ (p - 8192) 8192 (p - 16384) (rev_big5_length_1 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is)) ∙
+                      or_back _ _ (p - 16384) 8192 (p - 24576) (rev_big5_length_2 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is)) ∙
+                      or_front rev_big5_3 _ (p - 24576) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, rev_big5_length_3 {𝓁})) in
+                    w3.value-is ∙ sym (at ∙ got rev_big5_3 (p - 24576) 0 w3.element-value.value
+                      (subst (λ t. get_elem? t (p - 24576) ≡ Some w3.element-value.value) (rev_big5_are_3 {𝓁}) w3.element-value.is))
+                  | inr w3 ↦ w3.value-is ∙
+                    elim w3.if-p-lt40960.branch [
+                      | inl w4 ↦
+                        let at : get_or rev_big5_blocks p 0 ≡ get_or rev_big5_4 (p - 32768) 0 =
+                          ap (λ t. get_or t p 0) (rev_big5_parts {𝓁}) ∙
+                          or_back _ _ p 8192 (p - 8192) (rev_big5_length_0 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is)) ∙
+                          or_back _ _ (p - 8192) 8192 (p - 16384) (rev_big5_length_1 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is)) ∙
+                          or_back _ _ (p - 16384) 8192 (p - 24576) (rev_big5_length_2 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is)) ∙
+                          or_back _ _ (p - 24576) 8192 (p - 32768) (rev_big5_length_3 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is)) ∙
+                          or_front rev_big5_4 _ (p - 32768) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, rev_big5_length_4 {𝓁})) in
+                        w4.value-is ∙ sym (at ∙ got rev_big5_4 (p - 32768) 0 w4.element-value.value
+                          (subst (λ t. get_elem? t (p - 32768) ≡ Some w4.element-value.value) (rev_big5_are_4 {𝓁}) w4.element-value.is))
+                      | inr w4 ↦ w4.value-is ∙
+                        elim w4.if-p-lt49152.branch [
+                          | inl w5 ↦
+                            let at : get_or rev_big5_blocks p 0 ≡ get_or rev_big5_5 (p - 40960) 0 =
+                              ap (λ t. get_or t p 0) (rev_big5_parts {𝓁}) ∙
+                              or_back _ _ p 8192 (p - 8192) (rev_big5_length_0 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is)) ∙
+                              or_back _ _ (p - 8192) 8192 (p - 16384) (rev_big5_length_1 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is)) ∙
+                              or_back _ _ (p - 16384) 8192 (p - 24576) (rev_big5_length_2 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is)) ∙
+                              or_back _ _ (p - 24576) 8192 (p - 32768) (rev_big5_length_3 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is)) ∙
+                              or_back _ _ (p - 32768) 8192 (p - 40960) (rev_big5_length_4 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is)) ∙
+                              or_front rev_big5_5 _ (p - 40960) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, rev_big5_length_5 {𝓁})) in
+                            w5.value-is ∙ sym (at ∙ got rev_big5_5 (p - 40960) 0 w5.element-value.value
+                              (subst (λ t. get_elem? t (p - 40960) ≡ Some w5.element-value.value) (rev_big5_are_5 {𝓁}) w5.element-value.is))
+                          | inr w5 ↦ w5.value-is ∙
+                            elim w5.if-p-lt57344.branch [
+                              | inl w6 ↦
+                                let at : get_or rev_big5_blocks p 0 ≡ get_or rev_big5_6 (p - 49152) 0 =
+                                  ap (λ t. get_or t p 0) (rev_big5_parts {𝓁}) ∙
+                                  or_back _ _ p 8192 (p - 8192) (rev_big5_length_0 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is)) ∙
+                                  or_back _ _ (p - 8192) 8192 (p - 16384) (rev_big5_length_1 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is)) ∙
+                                  or_back _ _ (p - 16384) 8192 (p - 24576) (rev_big5_length_2 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is)) ∙
+                                  or_back _ _ (p - 24576) 8192 (p - 32768) (rev_big5_length_3 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is)) ∙
+                                  or_back _ _ (p - 32768) 8192 (p - 40960) (rev_big5_length_4 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is)) ∙
+                                  or_back _ _ (p - 40960) 8192 (p - 49152) (rev_big5_length_5 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is)) ∙
+                                  or_front rev_big5_6 _ (p - 49152) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is, rev_big5_length_6 {𝓁})) in
+                                w6.value-is ∙ sym (at ∙ got rev_big5_6 (p - 49152) 0 w6.element-value.value
+                                  (subst (λ t. get_elem? t (p - 49152) ≡ Some w6.element-value.value) (rev_big5_are_6 {𝓁}) w6.element-value.is))
+                              | inr w6 ↦ w6.value-is ∙
+                                elim w6.if-p-lt58368.branch [
+                                  | inl w7 ↦
+                                    let at : get_or rev_big5_blocks p 0 ≡ get_or rev_big5_7 (p - 57344) 0 =
+                                      ap (λ t. get_or t p 0) (rev_big5_parts {𝓁}) ∙
+                                      or_back _ _ p 8192 (p - 8192) (rev_big5_length_0 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is, w7.if-p-lt58368.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is, w7.if-p-lt58368.is)) ∙
+                                      or_back _ _ (p - 8192) 8192 (p - 16384) (rev_big5_length_1 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is, w7.if-p-lt58368.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is, w7.if-p-lt58368.is)) ∙
+                                      or_back _ _ (p - 16384) 8192 (p - 24576) (rev_big5_length_2 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is, w7.if-p-lt58368.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is, w7.if-p-lt58368.is)) ∙
+                                      or_back _ _ (p - 24576) 8192 (p - 32768) (rev_big5_length_3 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is, w7.if-p-lt58368.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is, w7.if-p-lt58368.is)) ∙
+                                      or_back _ _ (p - 32768) 8192 (p - 40960) (rev_big5_length_4 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is, w7.if-p-lt58368.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is, w7.if-p-lt58368.is)) ∙
+                                      or_back _ _ (p - 40960) 8192 (p - 49152) (rev_big5_length_5 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is, w7.if-p-lt58368.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is, w7.if-p-lt58368.is)) ∙
+                                      or_back _ _ (p - 49152) 8192 (p - 57344) (rev_big5_length_6 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is, w7.if-p-lt58368.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is, w7.if-p-lt58368.is)) in
+                                    w7.value-is ∙ sym (at ∙ got rev_big5_7 (p - 57344) 0 w7.element-value.value
+                                      (subst (λ t. get_elem? t (p - 57344) ≡ Some w7.element-value.value) (rev_big5_are_7 {𝓁}) w7.element-value.is))
+                                  | inr w7 ↦ w7.value-is ∙ sym (past_end rev_big5_blocks p (omega (rev_big5_length {𝓁}, w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt32768.is, w4.if-p-lt40960.is, w5.if-p-lt49152.is, w6.if-p-lt57344.is, w7.if-p-lt58368.is)))
+                                ]
+                            ]
+                        ]
+                    ]
+                ]
+            ]
+        ]
+    ]
+
+pub big5_pointer-returns-then-c-ge262144 {𝓁} : big5_pointer-returns-then-c-ge262144-goal {𝓁}
+big5_pointer-returns-then-c-ge262144 known = sym (first_above big5_index known.args.c 5024 14758 262144 big5_below known.if-c-ge262144.is (omega))
+
+pub big5_pointer-returns-then-h-eq0 {𝓁} : big5_pointer-returns-then-h-eq0-goal {𝓁}
+big5_pointer-returns-then-h-eq0 known =
+    let c = known.args.c in
+    let head : get_or rev_big5_heads (c / 256) 0 ≡ 0 =
+        got rev_big5_heads (c / 256) 0 known.element-value.value
+          (subst (λ t. get_elem? t (c / 256) ≡ Some known.element-value.value) (rev_big5_heads_code {𝓁}) known.element-value.is)
+        ∙ sym known.h.is ∙ known.if-h-eq0.is in
+    none_head rev_big5_heads rev_big5_blocks _ c (rev_big5_finds c (omega known.if-c-ge262144.is)) head
+
+pub big5_pointer-returns {𝓁} : big5_pointer-returns-goal {𝓁}
+big5_pointer-returns known =
+    let c = known.args.c in
+    let head : get_or rev_big5_heads (c / 256) 0 ≡ known.h.result =
+        got rev_big5_heads (c / 256) 0 known.element-value.value
+          (subst (λ t. get_elem? t (c / 256) ≡ Some known.element-value.value) (rev_big5_heads_code {𝓁}) known.element-value.is)
+        ∙ sym known.h.is in
+    let found = found_head rev_big5_heads rev_big5_blocks _ c known.h.result _ known.rev_big5_at-v.result
+        (rev_big5_finds c (omega known.if-c-ge262144.is)) head known.if-h-eq0.is (sym known.rev_big5_at-v.ensures.value) (omega) in
+    elim known.if-v-eq0.branch [
+      | inl way ↦ grind (way.value-is, found.0 way.if-v-eq0.is)
+      | inr way ↦ grind (way.value-is, found.1 way.if-v-eq0.is)
+    ]
+
+pub big5_pointer-returns-clause-bound {𝓁} : big5_pointer-returns-clause-bound-goal {𝓁}
+big5_pointer-returns-clause-bound known = λ p e. first_bound big5_index known.args.c 5024 14758 p (sym (big5_pointer-returns known) ∙ e)
+
+pub rev_jis0208_at-returns {𝓁} : rev_jis0208_at-returns-goal {𝓁}
+rev_jis0208_at-returns known =
+    let p = known.args.p in
+    elim known.if-p-lt8192.branch [
+      | inl w0 ↦
+        let at : get_or rev_jis0208_blocks p 0 ≡ get_or rev_jis0208_0 p 0 =
+          ap (λ t. get_or t p 0) (rev_jis0208_parts {𝓁}) ∙
+          or_front rev_jis0208_0 _ p (omega (w0.if-p-lt8192.is, rev_jis0208_length_0 {𝓁})) in
+        w0.value-is ∙ sym (at ∙ got rev_jis0208_0 p 0 w0.element-value.value
+          (subst (λ t. get_elem? t p ≡ Some w0.element-value.value) (rev_jis0208_are_0 {𝓁}) w0.element-value.is))
+      | inr w0 ↦ w0.value-is ∙
+        elim w0.if-p-lt16384.branch [
+          | inl w1 ↦
+            let at : get_or rev_jis0208_blocks p 0 ≡ get_or rev_jis0208_1 (p - 8192) 0 =
+              ap (λ t. get_or t p 0) (rev_jis0208_parts {𝓁}) ∙
+              or_back _ _ p 8192 (p - 8192) (rev_jis0208_length_0 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is)) ∙
+              or_front rev_jis0208_1 _ (p - 8192) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, rev_jis0208_length_1 {𝓁})) in
+            w1.value-is ∙ sym (at ∙ got rev_jis0208_1 (p - 8192) 0 w1.element-value.value
+              (subst (λ t. get_elem? t (p - 8192) ≡ Some w1.element-value.value) (rev_jis0208_are_1 {𝓁}) w1.element-value.is))
+          | inr w1 ↦ w1.value-is ∙
+            elim w1.if-p-lt24576.branch [
+              | inl w2 ↦
+                let at : get_or rev_jis0208_blocks p 0 ≡ get_or rev_jis0208_2 (p - 16384) 0 =
+                  ap (λ t. get_or t p 0) (rev_jis0208_parts {𝓁}) ∙
+                  or_back _ _ p 8192 (p - 8192) (rev_jis0208_length_0 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is)) ∙
+                  or_back _ _ (p - 8192) 8192 (p - 16384) (rev_jis0208_length_1 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is)) ∙
+                  or_front rev_jis0208_2 _ (p - 16384) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, rev_jis0208_length_2 {𝓁})) in
+                w2.value-is ∙ sym (at ∙ got rev_jis0208_2 (p - 16384) 0 w2.element-value.value
+                  (subst (λ t. get_elem? t (p - 16384) ≡ Some w2.element-value.value) (rev_jis0208_are_2 {𝓁}) w2.element-value.is))
+              | inr w2 ↦ w2.value-is ∙
+                elim w2.if-p-lt25088.branch [
+                  | inl w3 ↦
+                    let at : get_or rev_jis0208_blocks p 0 ≡ get_or rev_jis0208_3 (p - 24576) 0 =
+                      ap (λ t. get_or t p 0) (rev_jis0208_parts {𝓁}) ∙
+                      or_back _ _ p 8192 (p - 8192) (rev_jis0208_length_0 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt25088.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt25088.is)) ∙
+                      or_back _ _ (p - 8192) 8192 (p - 16384) (rev_jis0208_length_1 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt25088.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt25088.is)) ∙
+                      or_back _ _ (p - 16384) 8192 (p - 24576) (rev_jis0208_length_2 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt25088.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt25088.is)) in
+                    w3.value-is ∙ sym (at ∙ got rev_jis0208_3 (p - 24576) 0 w3.element-value.value
+                      (subst (λ t. get_elem? t (p - 24576) ≡ Some w3.element-value.value) (rev_jis0208_are_3 {𝓁}) w3.element-value.is))
+                  | inr w3 ↦ w3.value-is ∙ sym (past_end rev_jis0208_blocks p (omega (rev_jis0208_length {𝓁}, w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt25088.is)))
+                ]
+            ]
+        ]
+    ]
+
+pub jis0208_pointer-returns-then-c-ge65536 {𝓁} : jis0208_pointer-returns-then-c-ge65536-goal {𝓁}
+jis0208_pointer-returns-then-c-ge65536 known = sym (first_above jis0208_index known.args.c 0 8836 65536 jis0208_below known.if-c-ge65536.is (omega))
+
+pub jis0208_pointer-returns-then-h-eq0 {𝓁} : jis0208_pointer-returns-then-h-eq0-goal {𝓁}
+jis0208_pointer-returns-then-h-eq0 known =
+    let c = known.args.c in
+    let head : get_or rev_jis0208_heads (c / 256) 0 ≡ 0 =
+        got rev_jis0208_heads (c / 256) 0 known.element-value.value
+          (subst (λ t. get_elem? t (c / 256) ≡ Some known.element-value.value) (rev_jis0208_heads_code {𝓁}) known.element-value.is)
+        ∙ sym known.h.is ∙ known.if-h-eq0.is in
+    none_head rev_jis0208_heads rev_jis0208_blocks _ c (rev_jis0208_finds c (omega known.if-c-ge65536.is)) head
+
+pub jis0208_pointer-returns {𝓁} : jis0208_pointer-returns-goal {𝓁}
+jis0208_pointer-returns known =
+    let c = known.args.c in
+    let head : get_or rev_jis0208_heads (c / 256) 0 ≡ known.h.result =
+        got rev_jis0208_heads (c / 256) 0 known.element-value.value
+          (subst (λ t. get_elem? t (c / 256) ≡ Some known.element-value.value) (rev_jis0208_heads_code {𝓁}) known.element-value.is)
+        ∙ sym known.h.is in
+    let found = found_head rev_jis0208_heads rev_jis0208_blocks _ c known.h.result _ known.rev_jis0208_at-v.result
+        (rev_jis0208_finds c (omega known.if-c-ge65536.is)) head known.if-h-eq0.is (sym known.rev_jis0208_at-v.ensures.value) (omega) in
+    elim known.if-v-eq0.branch [
+      | inl way ↦ grind (way.value-is, found.0 way.if-v-eq0.is)
+      | inr way ↦ grind (way.value-is, found.1 way.if-v-eq0.is)
+    ]
+
+pub jis0208_pointer-returns-clause-bound {𝓁} : jis0208_pointer-returns-clause-bound-goal {𝓁}
+jis0208_pointer-returns-clause-bound known = λ p e. first_bound jis0208_index known.args.c 0 8836 p (sym (jis0208_pointer-returns known) ∙ e)
+
+pub rev_sjis_at-returns {𝓁} : rev_sjis_at-returns-goal {𝓁}
+rev_sjis_at-returns known =
+    let p = known.args.p in
+    elim known.if-p-lt8192.branch [
+      | inl w0 ↦
+        let at : get_or rev_sjis_blocks p 0 ≡ get_or rev_sjis_0 p 0 =
+          ap (λ t. get_or t p 0) (rev_sjis_parts {𝓁}) ∙
+          or_front rev_sjis_0 _ p (omega (w0.if-p-lt8192.is, rev_sjis_length_0 {𝓁})) in
+        w0.value-is ∙ sym (at ∙ got rev_sjis_0 p 0 w0.element-value.value
+          (subst (λ t. get_elem? t p ≡ Some w0.element-value.value) (rev_sjis_are_0 {𝓁}) w0.element-value.is))
+      | inr w0 ↦ w0.value-is ∙
+        elim w0.if-p-lt16384.branch [
+          | inl w1 ↦
+            let at : get_or rev_sjis_blocks p 0 ≡ get_or rev_sjis_1 (p - 8192) 0 =
+              ap (λ t. get_or t p 0) (rev_sjis_parts {𝓁}) ∙
+              or_back _ _ p 8192 (p - 8192) (rev_sjis_length_0 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is)) ∙
+              or_front rev_sjis_1 _ (p - 8192) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, rev_sjis_length_1 {𝓁})) in
+            w1.value-is ∙ sym (at ∙ got rev_sjis_1 (p - 8192) 0 w1.element-value.value
+              (subst (λ t. get_elem? t (p - 8192) ≡ Some w1.element-value.value) (rev_sjis_are_1 {𝓁}) w1.element-value.is))
+          | inr w1 ↦ w1.value-is ∙
+            elim w1.if-p-lt24576.branch [
+              | inl w2 ↦
+                let at : get_or rev_sjis_blocks p 0 ≡ get_or rev_sjis_2 (p - 16384) 0 =
+                  ap (λ t. get_or t p 0) (rev_sjis_parts {𝓁}) ∙
+                  or_back _ _ p 8192 (p - 8192) (rev_sjis_length_0 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is)) ∙
+                  or_back _ _ (p - 8192) 8192 (p - 16384) (rev_sjis_length_1 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is)) ∙
+                  or_front rev_sjis_2 _ (p - 16384) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, rev_sjis_length_2 {𝓁})) in
+                w2.value-is ∙ sym (at ∙ got rev_sjis_2 (p - 16384) 0 w2.element-value.value
+                  (subst (λ t. get_elem? t (p - 16384) ≡ Some w2.element-value.value) (rev_sjis_are_2 {𝓁}) w2.element-value.is))
+              | inr w2 ↦ w2.value-is ∙
+                elim w2.if-p-lt25088.branch [
+                  | inl w3 ↦
+                    let at : get_or rev_sjis_blocks p 0 ≡ get_or rev_sjis_3 (p - 24576) 0 =
+                      ap (λ t. get_or t p 0) (rev_sjis_parts {𝓁}) ∙
+                      or_back _ _ p 8192 (p - 8192) (rev_sjis_length_0 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt25088.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt25088.is)) ∙
+                      or_back _ _ (p - 8192) 8192 (p - 16384) (rev_sjis_length_1 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt25088.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt25088.is)) ∙
+                      or_back _ _ (p - 16384) 8192 (p - 24576) (rev_sjis_length_2 {𝓁}) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt25088.is)) (omega (w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt25088.is)) in
+                    w3.value-is ∙ sym (at ∙ got rev_sjis_3 (p - 24576) 0 w3.element-value.value
+                      (subst (λ t. get_elem? t (p - 24576) ≡ Some w3.element-value.value) (rev_sjis_are_3 {𝓁}) w3.element-value.is))
+                  | inr w3 ↦ w3.value-is ∙ sym (past_end rev_sjis_blocks p (omega (rev_sjis_length {𝓁}, w0.if-p-lt8192.is, w1.if-p-lt16384.is, w2.if-p-lt24576.is, w3.if-p-lt25088.is)))
+                ]
+            ]
+        ]
+    ]
+
+pub sjis_pointer-returns-then-c-ge65536 {𝓁} : sjis_pointer-returns-then-c-ge65536-goal {𝓁}
+sjis_pointer-returns-then-c-ge65536 known = sym (sjis_above known.args.c known.if-c-ge65536.is)
+
+pub sjis_pointer-returns-then-h-eq0 {𝓁} : sjis_pointer-returns-then-h-eq0-goal {𝓁}
+sjis_pointer-returns-then-h-eq0 known =
+    let c = known.args.c in
+    let head : get_or rev_sjis_heads (c / 256) 0 ≡ 0 =
+        got rev_sjis_heads (c / 256) 0 known.element-value.value
+          (subst (λ t. get_elem? t (c / 256) ≡ Some known.element-value.value) (rev_sjis_heads_code {𝓁}) known.element-value.is)
+        ∙ sym known.h.is ∙ known.if-h-eq0.is in
+    none_head rev_sjis_heads rev_sjis_blocks _ c (rev_sjis_finds c (omega known.if-c-ge65536.is)) head
+
+pub sjis_pointer-returns {𝓁} : sjis_pointer-returns-goal {𝓁}
+sjis_pointer-returns known =
+    let c = known.args.c in
+    let head : get_or rev_sjis_heads (c / 256) 0 ≡ known.h.result =
+        got rev_sjis_heads (c / 256) 0 known.element-value.value
+          (subst (λ t. get_elem? t (c / 256) ≡ Some known.element-value.value) (rev_sjis_heads_code {𝓁}) known.element-value.is)
+        ∙ sym known.h.is in
+    let found = found_head rev_sjis_heads rev_sjis_blocks _ c known.h.result _ known.rev_sjis_at-v.result
+        (rev_sjis_finds c (omega known.if-c-ge65536.is)) head known.if-h-eq0.is (sym known.rev_sjis_at-v.ensures.value) (omega) in
+    elim known.if-v-eq0.branch [
+      | inl way ↦ grind (way.value-is, found.0 way.if-v-eq0.is)
+      | inr way ↦ grind (way.value-is, found.1 way.if-v-eq0.is)
+    ]
+
+pub sjis_pointer-returns-clause-bound {𝓁} : sjis_pointer-returns-clause-bound-goal {𝓁}
+sjis_pointer-returns-clause-bound known = λ p e. sjis_bound known.args.c p (sym (sjis_pointer-returns known) ∙ e)

@@ -155,15 +155,6 @@ decode_east = record {
         ≡ (now.errors || (specs.east_from now.encoding now.state now.b-iterator).1));
 }
 
-abbrev pub first_in : asked_for.first_in-given
-first_in = record {
-  loop-i = λ now.
-    (now.start ≤ now.i) × (now.i ≤ now.end) × (now.end ≡ now.start + now.fuel)
-    × (specs.first_at (specs.table_of now.table) now.c now.start now.fuel
-        ≡ specs.first_at (specs.table_of now.table) now.c now.i (now.end - now.i));
-  loop-i-measure = λ now. now.end - now.i;
-}
-
 abbrev pub last_in : asked_for.last_in-given
 last_in = record {
   loop-i = λ now.

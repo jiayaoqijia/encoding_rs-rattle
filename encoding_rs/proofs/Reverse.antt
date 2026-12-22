@@ -1,0 +1,502 @@
+-- Copyright 2026 The encoding_rs-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The reverse tables of the encoders are the standard's searches of the indexes, made once. A tree of the first
+-- pointer for each character is built in one pass over an index, and laid out in blocks of 256 characters; the proof
+-- checker computes that layout and compares it with the tables, and the lemmas here show that a lookup in it is the
+-- search.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌^◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use None, Option, Some
+from native.Nat use pow-suc
+from native.List use drop, drop-eq-get_or-cons, get_elem?, get_or, length, length-append, take
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.encoding_rs.crate.proofs.Lemmas use below_all, or_back, or_front
+from Rattle.encoding_rs.specs use first_at, sjis_pointer
+from Rattle.encoding_rs.specs.Data use
+    big5_index, big5_index_0, big5_index_1, big5_index_2, euc_kr_index, euc_kr_index_0, euc_kr_index_1, euc_kr_index_2, gb18030_index, gb18030_index_0, gb18030_index_1, gb18030_index_2, jis0208_index, jis0208_index_0, jis0208_index_1, rev_big5_0, rev_big5_1, rev_big5_2, rev_big5_3, rev_big5_4, rev_big5_5, rev_big5_6, rev_big5_7, rev_big5_blocks, rev_big5_heads, rev_euc_kr_0, rev_euc_kr_1, rev_euc_kr_2, rev_euc_kr_3, rev_euc_kr_4, rev_euc_kr_blocks, rev_euc_kr_heads, rev_gb18030_0, rev_gb18030_1, rev_gb18030_2, rev_gb18030_3, rev_gb18030_4, rev_gb18030_blocks, rev_gb18030_heads, rev_jis0208_0, rev_jis0208_1, rev_jis0208_2, rev_jis0208_3, rev_jis0208_blocks, rev_jis0208_heads, rev_sjis_0, rev_sjis_1, rev_sjis_2, rev_sjis_3, rev_sjis_blocks, rev_sjis_heads
+
+-- A tree of numbers by keys of `d` bits: `bin` splits on the highest bit.
+pub data Tree : Type 0 where
+  blank : Tree
+  leaf : ℕ → Tree
+  bin : Tree → Tree → Tree
+
+unfoldable pub left : Tree → Tree
+left (bin l _) = l
+left blank = blank
+left (leaf _) = blank
+
+unfoldable pub right : Tree → Tree
+right (bin _ r) = r
+right blank = blank
+right (leaf _) = blank
+
+unfoldable pub value : Tree → ℕ
+value (leaf v) = v
+value blank = 0
+value (bin _ _) = 0
+
+unfoldable pub is_blank : Tree → Bool
+is_blank blank = true
+is_blank (leaf _) = false
+is_blank (bin _ _) = false
+
+unfoldable pub put : ℕ → Tree → ℕ → ℕ → Tree
+put zero _ _ v = leaf v
+put (suc d) t k v = cond (ltb k (2 ^ d)) (bin (put d (left t) k v) (right t)) (bin (left t) (put d (right t) (k - 2 ^ d) v))
+
+unfoldable pub find : ℕ → Tree → ℕ → ℕ
+find zero t _ = value t
+find (suc d) t k = cond (ltb k (2 ^ d)) (find d (left t) k) (find d (right t) (k - 2 ^ d))
+
+-- The characters of a list of entries from pointer `p` on, each put with one more than its pointer, the first entry
+-- last so that it wins, over the tree `t`.
+unfoldable pub build : ℕ → Tree → List ℕ → ℕ → Tree
+build _ t [] _ = t
+build w t (x ∷ xs) p = cond (ltb x (2 ^ w)) (put w (build w t xs (suc p)) x (suc p)) (build w t xs (suc p))
+
+-- All 2 ^ d values of a tree, in the order of their keys.
+unfoldable pub flat : ℕ → Tree → List ℕ
+flat zero t = value t ∷ []
+flat (suc d) t = flat d (left t) ++ flat d (right t)
+
+-- Of the trees of 8 bits below the top `d` levels: how many aren't blank, their values one after the other, and for
+-- each 0 if it is blank, or one more than its number among those that aren't, counted from `n`.
+unfoldable pub used : ℕ → Tree → ℕ
+used zero t = cond (is_blank t) 0 1
+used (suc d) t = used d (left t) + used d (right t)
+
+unfoldable pub blocks : ℕ → Tree → List ℕ
+blocks zero t = cond (is_blank t) [] (flat 8 t)
+blocks (suc d) t = blocks d (left t) ++ blocks d (right t)
+
+unfoldable pub heads : ℕ → Tree → ℕ → List ℕ
+heads zero t n = cond (is_blank t) 0 (suc n) ∷ []
+heads (suc d) t n = heads d (left t) n ++ heads d (right t) (n + used d (left t))
+
+-- The tree of 8 bits at the top key `k`, and how many before it aren't blank.
+unfoldable pub sub : ℕ → Tree → ℕ → Tree
+sub zero t _ = t
+sub (suc d) t k = cond (ltb k (2 ^ d)) (sub d (left t) k) (sub d (right t) (k - 2 ^ d))
+
+unfoldable pub rank : ℕ → Tree → ℕ → ℕ
+rank zero _ _ = 0
+rank (suc d) t k = cond (ltb k (2 ^ d)) (rank d (left t) k) (used d (left t) + rank d (right t) (k - 2 ^ d))
+
+-- A lookup in the two levels, as the code does it.
+abbrev pub two_level : List ℕ → List ℕ → ℕ → ℕ
+two_level hs bs c = cond (eqb (get_or hs (c / 256) 0) 0) 0 (get_or bs ((get_or hs (c / 256) 0 - 1) * 256 + c % 256) 0)
+
+-- One more than the pointer found, or `base` for none.
+unfoldable pub over : ℕ → Option ℕ → ℕ
+over base None = base
+over _ (Some q) = suc q
+
+lt_true : (a b : ℕ) → a < b → ltb a b ≡ true
+lt_true a b h = grind (h)
+
+ge_false : (a b : ℕ) → b ≤ a → ltb a b ≡ false
+ge_false a b h = grind (h)
+
+pub find_blank : (d k : ℕ) → find d blank k ≡ 0
+unfolding find left right value
+find_blank zero k = refl
+find_blank (suc d) k = grind (find_blank d k, find_blank d (k - 2 ^ d))
+
+pub find_put_same : (d : ℕ) (t : Tree) (k v : ℕ) → k < 2 ^ d → find d (put d t k v) k ≡ v
+unfolding find put left right value
+find_put_same zero t k v _ = refl
+find_put_same (suc d) t k v small =
+    let cases : (k < 2 ^ d) ⊎ (2 ^ d ≤ k) = omega in
+    elim cases [
+      | inl lt ↦ rw (lt_true k (2 ^ d) lt) (find_put_same d (left t) k v lt)
+      | inr ge ↦ rw (ge_false k (2 ^ d) ge) (find_put_same d (right t) (k - 2 ^ d) v (omega (small, pow-suc 2 d, ge)))
+    ]
+
+pub find_put_other : (d : ℕ) (t : Tree) (k v j : ℕ) → k < 2 ^ d → j < 2 ^ d → ¬ (j ≡ k) → find d (put d t k v) j ≡ find d t j
+unfolding find put left right value
+find_put_other zero t k v j sk sj ne = absurd (ne (omega (sk, sj)))
+find_put_other (suc d) t k v j sk sj ne =
+    let ck : (k < 2 ^ d) ⊎ (2 ^ d ≤ k) = omega in
+    let cj : (j < 2 ^ d) ⊎ (2 ^ d ≤ j) = omega in
+    elim ck [
+      | inl kl ↦ elim cj [
+          | inl jl ↦ rw (lt_true k (2 ^ d) kl, lt_true j (2 ^ d) jl) (find_put_other d (left t) k v j kl jl ne)
+          | inr jg ↦ rw (lt_true k (2 ^ d) kl, ge_false j (2 ^ d) jg) refl
+        ]
+      | inr kg ↦ elim cj [
+          | inl jl ↦ rw (ge_false k (2 ^ d) kg, lt_true j (2 ^ d) jl) refl
+          | inr jg ↦ rw (ge_false k (2 ^ d) kg, ge_false j (2 ^ d) jg)
+              (find_put_other d (right t) (k - 2 ^ d) v (j - 2 ^ d) (omega (sk, pow-suc 2 d, kg)) (omega (sj, pow-suc 2 d, jg))
+                (λ e. ne (omega (e, kg, jg))))
+        ]
+    ]
+
+take_drop_suc : (l : List ℕ) (i f : ℕ) → i < length l → take (suc f) (drop i l) ≡ get_or l i 0 ∷ take f (drop (suc i) l)
+take_drop_suc l i f h = ap (λ xs. take (suc f) xs) (drop-eq-get_or-cons l i 0 h)
+
+-- Building over an index finds the standard's first pointer, or what the tree below had.
+pub find_build : (w : ℕ) (t : Tree) (l : List ℕ) (c i f : ℕ) → c < 2 ^ w → i + f ≤ length l
+    → find w (build w t (take f (drop i l)) i) c ≡ over (find w t c) (first_at l c i f)
+unfolding build first_at over
+find_build w t l c i zero _ _ = refl
+find_build w t l c i (suc f) sc len =
+    let next = find_build w t l c (suc i) f sc (omega len) in
+    rw (take_drop_suc l i f (omega len)) (
+      let cx : (get_or l i 0 < c) ⊎ (c < get_or l i 0) ⊎ (get_or l i 0 ≡ c) = omega in
+      elim cx [
+        | inl lt ↦
+            let ne : ¬ (c ≡ get_or l i 0) = λ e. absurd (omega (e, lt)) in
+            let miss : eqb (get_or l i 0) c ≡ false = grind (lt) in
+            rw (lt_true (get_or l i 0) (2 ^ w) (omega (lt, sc)), miss)
+              (find_put_other w (build w t (take f (drop (suc i) l)) (suc i)) (get_or l i 0) (suc i) c (omega (lt, sc)) sc ne ∙ next)
+        | inr more ↦ elim more [
+            | inl gt ↦
+                let ne : ¬ (c ≡ get_or l i 0) = λ e. absurd (omega (e, gt)) in
+                let miss : eqb (get_or l i 0) c ≡ false = grind (gt) in
+                let wide : (get_or l i 0 < 2 ^ w) ⊎ (2 ^ w ≤ get_or l i 0) = omega in
+                elim wide [
+                  | inl small ↦ rw (lt_true (get_or l i 0) (2 ^ w) small, miss)
+                      (find_put_other w (build w t (take f (drop (suc i) l)) (suc i)) (get_or l i 0) (suc i) c small sc ne ∙ next)
+                  | inr large ↦ rw (ge_false (get_or l i 0) (2 ^ w) large, miss) next
+                ]
+            | inr same ↦
+                let hit : eqb (get_or l i 0) c ≡ true = grind (same) in
+                let small : get_or l i 0 < 2 ^ w = omega (same, sc) in
+                rw (lt_true (get_or l i 0) (2 ^ w) small, hit)
+                  (subst (λ y. find w (put w (build w t (take f (drop (suc i) l)) (suc i)) (get_or l i 0) (suc i)) y ≡ suc i) same
+                    (find_put_same w (build w t (take f (drop (suc i) l)) (suc i)) (get_or l i 0) (suc i) small))
+          ]
+      ])
+
+pub first_bound : (l : List ℕ) (c i f p : ℕ) → first_at l c i f ≡ Some p → p < i + f
+unfolding first_at
+first_bound l c i zero p found = absurd (cc found)
+first_bound l c i (suc f) p found =
+    let cases : (eqb (get_or l i 0) c ≡ true) ⊎ (eqb (get_or l i 0) c ≡ false) = grind in
+    elim cases [
+      | inl hit ↦ let at : Some i ≡ Some p = rw hit at found in let same : i ≡ p = cc at in omega same
+      | inr miss ↦ omega (first_bound l c (suc i) f p (rw miss at found))
+    ]
+
+pub first_above : (l : List ℕ) (c i f b : ℕ) → below_all b l ≡ true → b ≤ c → 0 < b → first_at l c i f ≡ None
+unfolding first_at below_all
+first_above l c i zero b _ _ _ = refl
+first_above l c i (suc f) b all large pos =
+    let miss : eqb (get_or l i 0) c ≡ false = grind (below_or l i b all pos, large) in
+    rw miss (first_above l c (suc i) f b all large pos)
+  where
+    below_or : (xs : List ℕ) (n m : ℕ) → below_all m xs ≡ true → 0 < m → get_or xs n 0 < m
+    below_or [] n m _ pos = grind (pos)
+    below_or (x ∷ xs) zero m all _ = grind (all)
+    below_or (x ∷ xs) (suc n) m all pos = below_or xs n m (grind (all)) pos
+
+len_flat : (d : ℕ) (t : Tree) → length (flat d t) ≡ 2 ^ d
+unfolding flat
+len_flat zero t = refl
+len_flat (suc d) t = omega (length-append (flat d (left t)) (flat d (right t)), len_flat d (left t), len_flat d (right t), pow-suc 2 d)
+
+len_heads : (d : ℕ) (t : Tree) (n : ℕ) → length (heads d t n) ≡ 2 ^ d
+unfolding heads
+len_heads zero t n = refl
+len_heads (suc d) t n =
+    omega (length-append (heads d (left t) n) (heads d (right t) (n + used d (left t))), len_heads d (left t) n,
+      len_heads d (right t) (n + used d (left t)), pow-suc 2 d)
+
+blank_or : (t : Tree) → (is_blank t ≡ true) ⊎ (is_blank t ≡ false)
+unfolding is_blank
+blank_or blank = inl refl
+blank_or (leaf _) = inr refl
+blank_or (bin _ _) = inr refl
+
+len_blocks : (d : ℕ) (t : Tree) → length (blocks d t) ≡ used d t * 256
+unfolding blocks used
+len_blocks zero t = elim (blank_or t) [
+    | inl b ↦ rw b refl
+    | inr b ↦ rw b (len_flat 8 t)
+  ]
+len_blocks (suc d) t = omega (length-append (blocks d (left t)) (blocks d (right t)), len_blocks d (left t), len_blocks d (right t))
+
+find_of_blank : (d : ℕ) (t : Tree) (j : ℕ) → is_blank t ≡ true → find d t j ≡ 0
+unfolding is_blank
+find_of_blank d blank j _ = find_blank d j
+find_of_blank d (leaf _) j e = absurd (cc e)
+find_of_blank d (bin _ _) j e = absurd (cc e)
+
+flat_at : (d : ℕ) (t : Tree) (j : ℕ) → j < 2 ^ d → get_or (flat d t) j 0 ≡ find d t j
+unfolding flat find
+flat_at zero t zero _ = refl
+flat_at zero t (suc j) s = absurd (omega s)
+flat_at (suc d) t j s =
+    let cases : (j < 2 ^ d) ⊎ (2 ^ d ≤ j) = omega in
+    elim cases [
+      | inl lt ↦ rw (lt_true j (2 ^ d) lt)
+          (or_front (flat d (left t)) (flat d (right t)) j (omega (len_flat d (left t), lt)) ∙ flat_at d (left t) j lt)
+      | inr ge ↦ rw (ge_false j (2 ^ d) ge)
+          (or_back (flat d (left t)) (flat d (right t)) j (2 ^ d) (j - 2 ^ d) (len_flat d (left t)) ge refl
+            ∙ flat_at d (right t) (j - 2 ^ d) (omega (s, ge, pow-suc 2 d)))
+    ]
+
+pow_split : (d e : ℕ) → e ≡ d + 8 → 2 ^ e ≡ 2 ^ d * 256
+pow_split zero e at = let same : e ≡ 8 = omega at in ap (λ x. 2 ^ x) same
+pow_split (suc d) zero at = absurd (omega at)
+pow_split (suc d) (suc e) at = omega (pow-suc 2 e, pow-suc 2 d, pow_split d e (omega at))
+
+find_split : (d e : ℕ) (t : Tree) (k j : ℕ) → e ≡ d + 8 → k < 2 ^ d → j < 256 → find e t (k * 256 + j) ≡ find 8 (sub d t k) j
+unfolding find sub
+find_split zero e t k j at sk sj =
+    let same : e ≡ 8 = omega at in
+    let key : k * 256 + j ≡ j = omega sk in
+    ap (λ x. find x t (k * 256 + j)) same ∙ ap (λ x. find 8 t x) key
+find_split (suc d) zero t k j at _ _ = absurd (omega at)
+find_split (suc d) (suc e) t k j at sk sj =
+    let half = pow_split d e (omega at) in
+    let cases : (k < 2 ^ d) ⊎ (2 ^ d ≤ k) = omega in
+    elim cases [
+      | inl lt ↦ rw (lt_true (k * 256 + j) (2 ^ e) (omega (half, lt, sj)), lt_true k (2 ^ d) lt)
+          (find_split d e (left t) k j (omega at) lt sj)
+      | inr ge ↦ rw (ge_false (k * 256 + j) (2 ^ e) (omega (half, ge)), ge_false k (2 ^ d) ge)
+          (ap (λ x. find e (right t) x) (omega (half, ge))
+            ∙ find_split d e (right t) (k - 2 ^ d) j (omega at) (omega (sk, ge, pow-suc 2 d)) sj)
+    ]
+
+heads_at : (d : ℕ) (t : Tree) (n k : ℕ) → k < 2 ^ d → get_or (heads d t n) k 0 ≡ cond (is_blank (sub d t k)) 0 (suc (n + rank d t k))
+unfolding heads sub rank
+heads_at zero t n zero _ = grind
+heads_at zero t n (suc k) s = absurd (omega s)
+heads_at (suc d) t n k s =
+    let cases : (k < 2 ^ d) ⊎ (2 ^ d ≤ k) = omega in
+    elim cases [
+      | inl lt ↦ rw (lt_true k (2 ^ d) lt)
+          (or_front (heads d (left t) n) (heads d (right t) (n + used d (left t))) k (omega (len_heads d (left t) n, lt))
+            ∙ heads_at d (left t) n k lt)
+      | inr ge ↦ rw (ge_false k (2 ^ d) ge)
+          (or_back (heads d (left t) n) (heads d (right t) (n + used d (left t))) k (2 ^ d) (k - 2 ^ d) (len_heads d (left t) n) ge refl
+            ∙ heads_at d (right t) (n + used d (left t)) (k - 2 ^ d) (omega (s, ge, pow-suc 2 d))
+            ∙ ap (λ x. cond (is_blank (sub d (right t) (k - 2 ^ d))) 0 (suc x)) (omega))
+    ]
+
+rank_below : (d : ℕ) (t : Tree) (k : ℕ) → k < 2 ^ d → is_blank (sub d t k) ≡ false → rank d t k < used d t
+unfolding sub rank used
+rank_below zero t k _ nb = rw nb omega
+rank_below (suc d) t k s nb =
+    let cases : (k < 2 ^ d) ⊎ (2 ^ d ≤ k) = omega in
+    elim cases [
+      | inl lt ↦ rw (lt_true k (2 ^ d) lt) (omega (rank_below d (left t) k lt (rw (lt_true k (2 ^ d) lt) at nb)))
+      | inr ge ↦ rw (ge_false k (2 ^ d) ge)
+          (omega (rank_below d (right t) (k - 2 ^ d) (omega (s, ge, pow-suc 2 d)) (rw (ge_false k (2 ^ d) ge) at nb)))
+    ]
+
+blocks_at : (d : ℕ) (t : Tree) (k j : ℕ) → k < 2 ^ d → j < 256 → is_blank (sub d t k) ≡ false
+    → get_or (blocks d t) (rank d t k * 256 + j) 0 ≡ get_or (flat 8 (sub d t k)) j 0
+unfolding blocks sub rank
+blocks_at zero t k j _ _ nb = rw nb (ap (λ x. get_or (flat 8 t) x 0) (omega))
+blocks_at (suc d) t k j s sj nb =
+    let cases : (k < 2 ^ d) ⊎ (2 ^ d ≤ k) = omega in
+    elim cases [
+      | inl lt ↦
+          let nb' = rw (lt_true k (2 ^ d) lt) at nb in
+          rw (lt_true k (2 ^ d) lt)
+            (or_front (blocks d (left t)) (blocks d (right t)) (rank d (left t) k * 256 + j)
+               (omega (len_blocks d (left t), rank_below d (left t) k lt nb', sj))
+             ∙ blocks_at d (left t) k j lt sj nb')
+      | inr ge ↦
+          let nb' = rw (ge_false k (2 ^ d) ge) at nb in
+          let small : k - 2 ^ d < 2 ^ d = omega (s, ge, pow-suc 2 d) in
+          rw (ge_false k (2 ^ d) ge)
+            (or_back (blocks d (left t)) (blocks d (right t)) ((used d (left t) + rank d (right t) (k - 2 ^ d)) * 256 + j)
+               (used d (left t) * 256) (rank d (right t) (k - 2 ^ d) * 256 + j) (len_blocks d (left t)) (omega) (omega)
+             ∙ blocks_at d (right t) (k - 2 ^ d) j small sj nb')
+    ]
+
+eqb_suc : (m : ℕ) → eqb (suc m) 0 ≡ false
+eqb_suc m = grind
+
+-- A lookup in the two levels is a lookup in the tree.
+pub layout : (d e : ℕ) (t : Tree) (c : ℕ) → e ≡ d + 8 → c < 2 ^ d * 256 → two_level (heads d t 0) (blocks d t) c ≡ find e t c
+layout d e t c at small =
+    let k = c / 256 in
+    let whole : find e t c ≡ find 8 (sub d t (c / 256)) (c % 256) =
+        ap (λ x. find e t x) (omega) ∙ find_split d e t (c / 256) (c % 256) at (omega small) (omega) in
+    let head = heads_at d t 0 (c / 256) (omega small) in
+    elim (blank_or (sub d t (c / 256))) [
+      | inl b ↦ rw (head, b) (sym (whole ∙ find_of_blank 8 (sub d t (c / 256)) (c % 256) b))
+      | inr b ↦ rw (head, b, eqb_suc (0 + rank d t (c / 256)))
+          (ap (λ x. get_or (blocks d t) x 0) (omega)
+            ∙ blocks_at d t (c / 256) (c % 256) (omega small) (omega) b
+            ∙ flat_at 8 (sub d t (c / 256)) (c % 256) (omega)
+            ∙ sym whole)
+    ]
+
+pub over_chain : (o o2 : Option ℕ) → over (over 0 o2) o ≡ over 0 (elim o [ None ↦ o2 | Some p ↦ Some p ])
+unfolding over
+over_chain None o2 = refl
+over_chain (Some p) o2 = refl
+
+-- ---- The tables
+
+pub euc_kr_tree : Tree
+euc_kr_tree = build 16 blank (take 23750 (drop 0 euc_kr_index)) 0
+
+pub rev_euc_kr_heads_are : rev_euc_kr_heads ≡ heads 8 euc_kr_tree 0
+unfolding euc_kr_tree build put left right is_blank euc_kr_index euc_kr_index_0 euc_kr_index_1 euc_kr_index_2 take drop heads used rev_euc_kr_heads
+rev_euc_kr_heads_are = refl
+
+pub rev_euc_kr_blocks_are : rev_euc_kr_blocks ≡ blocks 8 euc_kr_tree
+unfolding euc_kr_tree build put left right is_blank euc_kr_index euc_kr_index_0 euc_kr_index_1 euc_kr_index_2 take drop blocks flat value rev_euc_kr_blocks rev_euc_kr_0 rev_euc_kr_1 rev_euc_kr_2 rev_euc_kr_3 rev_euc_kr_4
+rev_euc_kr_blocks_are = refl
+
+euc_kr_long : length euc_kr_index ≡ 23750
+unfolding euc_kr_index euc_kr_index_0 euc_kr_index_1 euc_kr_index_2
+euc_kr_long = refl
+
+pub rev_euc_kr_finds : (c : ℕ) → c < 65536 → two_level rev_euc_kr_heads rev_euc_kr_blocks c ≡ over 0 (first_at euc_kr_index c 0 23750)
+unfolding euc_kr_tree
+rev_euc_kr_finds c small = rw (rev_euc_kr_heads_are, rev_euc_kr_blocks_are) (
+    layout 8 16 euc_kr_tree c refl small
+      ∙ find_build 16 blank euc_kr_index c 0 23750 small (omega euc_kr_long)
+      ∙ ap (λ b. over b (first_at euc_kr_index c 0 23750)) (find_blank 16 c))
+
+
+pub gb18030_tree : Tree
+gb18030_tree = build 16 blank (take 23940 (drop 0 gb18030_index)) 0
+
+pub rev_gb18030_heads_are : rev_gb18030_heads ≡ heads 8 gb18030_tree 0
+unfolding gb18030_tree build put left right is_blank gb18030_index gb18030_index_0 gb18030_index_1 gb18030_index_2 take drop heads used rev_gb18030_heads
+rev_gb18030_heads_are = refl
+
+pub rev_gb18030_blocks_are : rev_gb18030_blocks ≡ blocks 8 gb18030_tree
+unfolding gb18030_tree build put left right is_blank gb18030_index gb18030_index_0 gb18030_index_1 gb18030_index_2 take drop blocks flat value rev_gb18030_blocks rev_gb18030_0 rev_gb18030_1 rev_gb18030_2 rev_gb18030_3 rev_gb18030_4
+rev_gb18030_blocks_are = refl
+
+gb18030_long : length gb18030_index ≡ 23940
+unfolding gb18030_index gb18030_index_0 gb18030_index_1 gb18030_index_2
+gb18030_long = refl
+
+pub rev_gb18030_finds : (c : ℕ) → c < 65536 → two_level rev_gb18030_heads rev_gb18030_blocks c ≡ over 0 (first_at gb18030_index c 0 23940)
+unfolding gb18030_tree
+rev_gb18030_finds c small = rw (rev_gb18030_heads_are, rev_gb18030_blocks_are) (
+    layout 8 16 gb18030_tree c refl small
+      ∙ find_build 16 blank gb18030_index c 0 23940 small (omega gb18030_long)
+      ∙ ap (λ b. over b (first_at gb18030_index c 0 23940)) (find_blank 16 c))
+
+
+pub big5_tree : Tree
+big5_tree = build 18 blank (take 14758 (drop 5024 big5_index)) 5024
+
+pub rev_big5_heads_are : rev_big5_heads ≡ heads 10 big5_tree 0
+unfolding big5_tree build put left right is_blank big5_index big5_index_0 big5_index_1 big5_index_2 take drop heads used rev_big5_heads
+rev_big5_heads_are = refl
+
+pub rev_big5_blocks_are : rev_big5_blocks ≡ blocks 10 big5_tree
+unfolding big5_tree build put left right is_blank big5_index big5_index_0 big5_index_1 big5_index_2 take drop blocks flat value rev_big5_blocks rev_big5_0 rev_big5_1 rev_big5_2 rev_big5_3 rev_big5_4 rev_big5_5 rev_big5_6 rev_big5_7
+rev_big5_blocks_are = refl
+
+big5_long : length big5_index ≡ 19782
+unfolding big5_index big5_index_0 big5_index_1 big5_index_2
+big5_long = refl
+
+pub rev_big5_finds : (c : ℕ) → c < 262144 → two_level rev_big5_heads rev_big5_blocks c ≡ over 0 (first_at big5_index c 5024 14758)
+unfolding big5_tree
+rev_big5_finds c small = rw (rev_big5_heads_are, rev_big5_blocks_are) (
+    layout 10 18 big5_tree c refl small
+      ∙ find_build 18 blank big5_index c 5024 14758 small (omega big5_long)
+      ∙ ap (λ b. over b (first_at big5_index c 5024 14758)) (find_blank 18 c))
+
+
+pub jis0208_tree : Tree
+jis0208_tree = build 16 blank (take 8836 (drop 0 jis0208_index)) 0
+
+pub rev_jis0208_heads_are : rev_jis0208_heads ≡ heads 8 jis0208_tree 0
+unfolding jis0208_tree build put left right is_blank jis0208_index jis0208_index_0 jis0208_index_1 take drop heads used rev_jis0208_heads
+rev_jis0208_heads_are = refl
+
+pub rev_jis0208_blocks_are : rev_jis0208_blocks ≡ blocks 8 jis0208_tree
+unfolding jis0208_tree build put left right is_blank jis0208_index jis0208_index_0 jis0208_index_1 take drop blocks flat value rev_jis0208_blocks rev_jis0208_0 rev_jis0208_1 rev_jis0208_2 rev_jis0208_3
+rev_jis0208_blocks_are = refl
+
+jis0208_long : length jis0208_index ≡ 11280
+unfolding jis0208_index jis0208_index_0 jis0208_index_1
+jis0208_long = refl
+
+pub rev_jis0208_finds : (c : ℕ) → c < 65536 → two_level rev_jis0208_heads rev_jis0208_blocks c ≡ over 0 (first_at jis0208_index c 0 8836)
+unfolding jis0208_tree
+rev_jis0208_finds c small = rw (rev_jis0208_heads_are, rev_jis0208_blocks_are) (
+    layout 8 16 jis0208_tree c refl small
+      ∙ find_build 16 blank jis0208_index c 0 8836 small (omega jis0208_long)
+      ∙ ap (λ b. over b (first_at jis0208_index c 0 8836)) (find_blank 16 c))
+
+
+pub sjis_tree : Tree
+sjis_tree = build 16 (build 16 blank (take 2444 (drop 8836 jis0208_index)) 8836) (take 8272 (drop 0 jis0208_index)) 0
+
+pub rev_sjis_heads_are : rev_sjis_heads ≡ heads 8 sjis_tree 0
+unfolding sjis_tree build put left right is_blank jis0208_index jis0208_index_0 jis0208_index_1 take drop heads used rev_sjis_heads
+rev_sjis_heads_are = refl
+
+pub rev_sjis_blocks_are : rev_sjis_blocks ≡ blocks 8 sjis_tree
+unfolding sjis_tree build put left right is_blank jis0208_index jis0208_index_0 jis0208_index_1 take drop blocks flat value rev_sjis_blocks rev_sjis_0 rev_sjis_1 rev_sjis_2 rev_sjis_3
+rev_sjis_blocks_are = refl
+
+pub rev_sjis_finds : (c : ℕ) → c < 65536 → two_level rev_sjis_heads rev_sjis_blocks c ≡ over 0 (sjis_pointer c)
+unfolding sjis_tree
+rev_sjis_finds c small = rw (rev_sjis_heads_are, rev_sjis_blocks_are) (
+    layout 8 16 sjis_tree c refl small
+      ∙ find_build 16 (build 16 blank (take 2444 (drop 8836 jis0208_index)) 8836) jis0208_index c 0 8272 small (omega jis0208_long)
+      ∙ ap (λ b. over b (first_at jis0208_index c 0 8272))
+          (find_build 16 blank jis0208_index c 8836 2444 small (omega jis0208_long) ∙ ap (λ b. over b (first_at jis0208_index c 8836 2444)) (find_blank 16 c))
+      ∙ over_chain (first_at jis0208_index c 0 8272) (first_at jis0208_index c 8836 2444))
+
+-- ---- What the code reads from the two levels
+pub none_head : (hs bs : List ℕ) (o : Option ℕ) (c : ℕ) → two_level hs bs c ≡ over 0 o → get_or hs (c / 256) 0 ≡ 0 → None ≡ o
+unfolding over
+none_head hs bs None c _ _ = refl
+none_head hs bs (Some q) c finds head = let e : 0 ≡ suc q = rw head at finds in absurd (omega e)
+
+pub found_head : (hs bs : List ℕ) (o : Option ℕ) (c h i v : ℕ) → two_level hs bs c ≡ over 0 o → get_or hs (c / 256) 0 ≡ h → ¬ (h ≡ 0)
+    → get_or bs i 0 ≡ v → i ≡ (h - 1) * 256 + c % 256 → (v ≡ 0 → None ≡ o) × (¬ (v ≡ 0) → Some (v - 1) ≡ o)
+unfolding over
+found_head hs bs o c h i v finds head nz at where_ =
+    let nzb : eqb h 0 ≡ false = grind (nz) in
+    let lv : two_level hs bs c ≡ v = rw (head, nzb) (ap (λ k. get_or bs k 0) (sym where_) ∙ at) in
+    let val : v ≡ over 0 o = sym lv ∙ finds in
+    go o val
+  where
+    go : (o2 : Option ℕ) → v ≡ over 0 o2 → (v ≡ 0 → None ≡ o2) × (¬ (v ≡ 0) → Some (v - 1) ≡ o2)
+    go None e = (λ _. refl, λ nv. absurd (nv e))
+    go (Some q) e = (λ z. absurd (omega (z, e)), λ _. let same : v - 1 ≡ q = omega e in ap Some same)
+
+pub sjis_bound : (c p : ℕ) → sjis_pointer c ≡ Some p → p < 11280
+sjis_bound c p e = go (first_at jis0208_index c 0 8272) refl
+  where
+    go : (o : Option ℕ) → first_at jis0208_index c 0 8272 ≡ o → p < 11280
+    go None eq = omega (first_bound jis0208_index c 8836 2444 p (rw eq at e))
+    go (Some q) eq = let same : Some q ≡ Some p = rw eq at e in let qp : q ≡ p = cc same in omega (first_bound jis0208_index c 0 8272 q eq, qp)
+
+-- ---- BEGIN reverse bounds
+pub euc_kr_below : below_all 65536 euc_kr_index ≡ true
+unfolding below_all euc_kr_index euc_kr_index_0 euc_kr_index_1 euc_kr_index_2
+euc_kr_below = refl
+
+pub gb18030_below : below_all 65536 gb18030_index ≡ true
+unfolding below_all gb18030_index gb18030_index_0 gb18030_index_1 gb18030_index_2
+gb18030_below = refl
+
+pub big5_below : below_all 262144 big5_index ≡ true
+unfolding below_all big5_index big5_index_0 big5_index_1 big5_index_2
+big5_below = refl
+
+pub jis0208_below : below_all 65536 jis0208_index ≡ true
+unfolding below_all jis0208_index jis0208_index_0 jis0208_index_1
+jis0208_below = refl
+
+pub sjis_above : (c : ℕ) → 65536 ≤ c → sjis_pointer c ≡ None
+sjis_above c large =
+    rw (first_above jis0208_index c 0 8272 65536 jis0208_below large (omega), first_above jis0208_index c 8836 2444 65536 jis0208_below large (omega)) refl
+-- ---- END reverse bounds
+
