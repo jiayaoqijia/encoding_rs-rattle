@@ -78,7 +78,7 @@ let (bytes, used, errors) = latin.encode("5 € and ☃");          // b"5 \x80 
 | The tables of the 28 single-byte encodings and the 190 labels are those of the crate | [**Generated**](#the-definition-is-data) from the crate's source, and not proved |
 | The definition's decoders are the standard's | **Read** against it step by step, and **tested** |
 | All of it gives the same results as the Rust crate | **Tested**, on 4,215,267 decodings, 1,439,658 encodings and 25,016 labels |
-| windows-1252 decodes as fast as the Rust crate; UTF-8 about 90 times slower | **Measured**, on one machine |
+| English UTF-8, UTF-16LE and windows-1252 decode in under 2 times the Rust crate's time, windows-1252 encodes in 2.4 times, and Russian and Chinese UTF-8 decode in about 10 times | **Measured**, on one machine |
 
 ## Features
 
@@ -266,7 +266,7 @@ Lines, without comments and blank ones:
 | | Code | Contracts and specification | Proofs |
 |:--|--:|--:|--:|
 | Tables, names and labels | 423 | 560 | 37 |
-| The rest | 391 | 226 | 792 |
+| The rest | 530 | 272 | 1,311 |
 
 The tables needed no proof by hand: the proof checker computes that each of the 3,584 characters is no surrogate,
 and that each of the 190 labels in the code's packed bytes is the definition's. What did need one is each loop's
@@ -274,6 +274,12 @@ link to the definition's recursion: a decoder that reads bytes by index, while t
 front of a list, and the UTF-8 decoder's state, whose invariant `Valid` says that the code point so far fits in the
 bits of the bytes seen, so that the code never makes a `char` out of something too large. The search for a label runs
 over the packed bytes by index, and its proof joins each slice to the definition's list of labels.
+
+The fast paths took most of the proofs. A run of ASCII bytes is copied in one go, and its proof shows that the
+definition, given those bytes one at a time, gives them back unchanged. A stretch of valid UTF-8 is copied in one go
+too, and its proof shows that the byte-at-a-time decoder, run over the bytes of any list of characters, gives that list
+and no error, so that the code may skip the decoder there. When encoding, a run of ASCII bytes at the front of the text
+is the same number of characters, which the proof shows from the bytes of the first character that isn't ASCII.
 
 ## Design
 
@@ -285,9 +291,9 @@ flowchart LR
     bytes["bytes"] --> bom{"byte order mark?"}
     enc --> bom
     bom --> which{"which encoding?"}
-    which -- "UTF-8" --> u8["the standard's decoder,<br/>a byte at a time"]
+    which -- "UTF-8" --> u8["valid stretches at once,<br/>the standard's decoder at a fault"]
     which -- "UTF-16" --> u16["pairs of bytes,<br/>and a lead surrogate"]
-    which -- "single-byte" --> single["<b>SINGLES</b><br/>128 characters each"]
+    which -- "single-byte" --> single["runs of ASCII, 32 bytes at a time,<br/>else <b>SINGLES</b>, 128 characters each"]
     which -- "x-user-defined, replacement" --> other["arithmetic"]
     u8 --> text["String"]
     u16 --> text
@@ -300,9 +306,12 @@ flowchart LR
 ```
 
 The 28 tables are one array of 3,584 numbers. To encode a character into a single-byte encoding, the code searches
-the encoding's 128 entries, where the crate has a faster reverse index. The UTF-8 decoder runs the standard's
-algorithm for every byte, where the crate checks whole words of ASCII at once and calls the standard library's
-validation; that is why it is much slower here.
+the encoding's 128 entries, where the crate has a faster reverse index.
+
+The decoders and encoders take runs of ASCII 32 bytes at a time: `starts_ascii` compares 32 bytes with 0x80 in one
+AVX2 instruction, and `ascii_end` finds where the run ends. The run is then copied in one go, behind the same
+contracts as before. The UTF-8 decoder asks the standard library's proved `from_utf8` how far the bytes are valid,
+copies that stretch, and runs the standard's algorithm only from the first byte that is wrong.
 
 ## API
 
@@ -380,7 +389,7 @@ crate 0.8.44, except that the 382 labels of the East Asian encodings give `None`
 the commands.
 
 <details>
-<summary><b>Twenty planted bugs that count, and the build refused each of them</b></summary>
+<summary><b>Twenty-five planted bugs that count, and the build refused each of them</b></summary>
 
 A contract can be proved and still say too little. As a check on that, these bugs were planted one at a time:
 
@@ -406,11 +415,20 @@ A contract can be proved and still say too little. As a check on that, these bug
 | A label keeps its whitespace at the end | `label_id` | an open goal: the loop's invariant at its start |
 | A label gives the encoding of the next one | `label_id` | an open goal: `i + 1 < 190` |
 | The name of windows-1252 is capitalized | `name` | an open goal: `result.now ≡ specs.name id` |
+| The test for 32 bytes of ASCII looks one byte late | `starts_ascii` | an open goal: `from_slice` may be given fewer than 32 bytes |
+| The scan for ASCII steps 33 bytes after it checked 32 | `ascii_end` | a proof fails, with the scan at 33 in 32 bytes |
+| The scan for ASCII steps two bytes after it checked one | `ascii_end` | a proof fails, with the scan at 2 in 1 byte |
+| A single-byte decoder skips the byte after one that is no ASCII | `decode_single` | a proof fails, at the byte 2 of 1 |
+| x-user-defined skips the byte after a run of ASCII | `decode_user_defined` | a proof fails, at the byte 1 of none |
 
-Three more were refused, but they aren't counted, since the refusal shows no value or goal that the bug makes false:
-a single-byte decoder that sets no error flag for a byte with no character, x-user-defined encoding U+F700 to U+F77F
-(both refused because a proof names a step that the bug removed), and the search for a label stopping before the last
-one (refused because a proof names the bound 190).
+Ten more were refused, but they aren't counted, since the refusal shows no value or goal that the bug makes false:
+a single-byte decoder that sets no error flag for a byte with no character, x-user-defined encoding U+F700 to U+F77F,
+the scan for ASCII taking the byte 0x80 one at a time, the UTF-8 decoder taking its fast path inside a character, and
+windows-1252 encoding copying all the rest of the text for a run of ASCII (refused because a proof names a step that
+the bug renamed or removed); the search for a label stopping before the last one, the test for 32 bytes of ASCII
+comparing with 0x81, a valid stretch of UTF-8 claiming one byte more, x-user-defined encoding keeping the last byte of
+a run, and the UTF-8 decoder skipping the byte after a broken one (refused because a proof names a number or a term
+that the bug changed).
 
 Some proofs name the steps of the code, so a build also refuses a change there that does no harm. Each bug was
 therefore read against its contract too, and breaks it.
@@ -425,15 +443,17 @@ with AVX2, and the last column lets rustc assume it too.
 
 | Text | Call | This crate | Rust | Rust with AVX2 |
 |:--|:--|--:|--:|--:|
-| English | UTF-8 `decode_without_bom_handling` | 3.68 ns | 0.042 ns | **0.022 ns** |
-| Russian and Chinese | UTF-8 `decode_without_bom_handling` | 28.21 ns | 0.310 ns | **0.313 ns** |
-| Russian and Chinese | UTF-16LE `decode_without_bom_handling` | 19.39 ns | 13.11 ns | **11.31 ns** |
-| French | windows-1252 `decode_without_bom_handling` | **4.69 ns** | 5.18 ns | 4.88 ns |
-| French | windows-1252 `encode` | 14.65 ns | 6.16 ns | **5.59 ns** |
+| English | UTF-8 `decode_without_bom_handling` | 0.041 ns | 0.023 ns | **0.012 ns** |
+| Russian and Chinese | UTF-8 `decode_without_bom_handling` | 2.16 ns | **0.222 ns** | **0.222 ns** |
+| Russian and Chinese | UTF-16LE `decode_without_bom_handling` | 13.30 ns | 9.63 ns | **8.98 ns** |
+| French | windows-1252 `decode_without_bom_handling` | 5.55 ns | 3.72 ns | **3.59 ns** |
+| French | windows-1252 `encode` | 9.90 ns | **4.14 ns** | 4.21 ns |
 
-These are the best of 3 runs of 21 each, on a shared cloud machine (Intel Xeon at 2.2 GHz) that other jobs used at the
-same time. The crate's UTF-8 decoder checks the input with the standard library's validation, which takes words at a
-time, and then copies it, while this one runs the standard's state machine for each byte and pushes each character.
+These are the best of 5 runs of 21 each, all three columns in one job, on a shared cloud machine (Intel Xeon at 2.2
+GHz) that other jobs used at the same time. For valid UTF-8 the crate only checks the input, with its own checks of
+whole words, and hands it back without a copy. This one checks it with the standard library's `from_utf8`, whose
+automaton reads one byte at a time outside runs of ASCII, and copies it into a new `String`; that is most of the
+difference in the second row.
 `bazel run //bench` and `cargo run --release` in `bench/rust` time the same source.
 
 ## FAQ

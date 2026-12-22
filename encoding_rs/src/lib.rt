@@ -18,13 +18,62 @@ ghost { from Rattle.core.specs.Text.Utf8 use encode_all };
 ghost { from native.List use get_or };
 ghost { from std.List use map };
 ghost { from native.List use length };
+ghost { from native.List use drop, take };
+ghost { from Rattle.core.specs.Text.Str use IsAscii };
+ghost { from Rattle.core.specs.Text.Utf8 use IsUtf8 };
 
+use core::simd::prelude::*;
 use tables::{LABEL_BYTES, LABEL_ENCODINGS, LABEL_STARTS, SINGLES};
 
 /// An encoding. The constants of this crate, such as `UTF_8` and `WINDOWS_1252`, are all of them.
 #[derive(Clone, Copy)]
 pub struct Encoding {
     id: u8,
+}
+
+// ---- Runs of ASCII, which every encoding here but UTF-16 and replacement keeps as it is
+
+/// Whether the first 32 bytes are ASCII.
+#[inline(always)]
+fn starts_ascii(bytes: &[u8]) -> bool
+    requires { 32 ≤ length bytes.now }
+    ensures { result ≡ true → IsAscii (take 32 bytes.now) }
+{
+    !u8x32::from_slice(bytes).simd_ge(u8x32::splat(0x80)).any()
+}
+
+/// Where the ASCII that the bytes have from `start` on ends, 32 bytes at a time and then one at a time.
+fn ascii_end(bytes: &[u8], start: usize) -> usize
+    requires { start ≤ length bytes.now }
+    ensures fits { start ≤ result × result ≤ length bytes.now }
+    ensures ascii { IsAscii (drop start (take result bytes.now)) }
+{
+    let mut i = start;
+    'blocks: while bytes.len() - i >= 32 {
+        if !starts_ascii(bytes.split_at(i).1) {
+            break;
+        }
+        i += 32;
+    }
+    'tail: while i < bytes.len() {
+        if bytes[i] >= 0x80 {
+            break;
+        }
+        i += 1;
+    }
+    i
+}
+
+/// Adds bytes of ASCII to a text.
+#[inline(always)]
+fn push_ascii(out: &mut String, bytes: &[u8])
+    requires { IsAscii bytes.now }
+    ensures { out.new ≡ out.old ++ bytes.now }
+{
+    match core::str::from_utf8(bytes) {
+        Ok(text) => out.push_str(text),
+        Err(_) => {}
+    }
 }
 
 // ---- Single-byte encodings, and x-user-defined
@@ -50,6 +99,40 @@ fn char_of(code: u32) -> char
     }
 }
 
+/// What one byte of a single-byte encoding gives, and whether it is an error.
+#[inline(always)]
+fn single_char(encoding: u8, b: u8, out: &mut String) -> bool
+    requires single { 5 ≤ encoding × encoding < 33 }
+    ensures out { out.new ≡ out.old ++ encode_all (specs.single_char encoding b).0 }
+    ensures error { result ≡ (specs.single_char encoding b).1 }
+{
+    if b < 0x80 {
+        out.push(b as char);
+        false
+    } else {
+        let c = high_char(encoding, b);
+        if c == 0 {
+            out.push('\u{FFFD}');
+            true
+        } else {
+            out.push(char_of(c as u32));
+            false
+        }
+    }
+}
+
+/// What one byte of x-user-defined gives.
+#[inline(always)]
+fn user_char(b: u8, out: &mut String)
+    ensures { out.new ≡ out.old ++ encode_all (specs.user_char b).0 }
+{
+    if b < 0x80 {
+        out.push(b as char);
+    } else {
+        out.push(char_of(0xF700 + b as u32));
+    }
+}
+
 fn decode_single(encoding: u8, bytes: &[u8]) -> (String, bool)
     requires single { 5 ≤ encoding × encoding < 33 }
     ensures text { result.0 ≡ encode_all (specs.decode_single encoding bytes.now).0 }
@@ -57,17 +140,16 @@ fn decode_single(encoding: u8, bytes: &[u8]) -> (String, bool)
 {
     let mut out = String::with_capacity(bytes.len());
     let mut errors = false;
-    for &b in bytes {
-        if b < 0x80 {
-            out.push(b as char);
+    let mut i = 0;
+    while i < bytes.len() {
+        let end = ascii_end(bytes, i);
+        if end > i {
+            push_ascii(&mut out, &bytes[i..end]);
+            i = end;
         } else {
-            let c = high_char(encoding, b);
-            if c == 0 {
-                out.push('\u{FFFD}');
-                errors = true;
-            } else {
-                out.push(char_of(c as u32));
-            }
+            let error = single_char(encoding, bytes[i], &mut out);
+            errors = errors | error;
+            i += 1;
         }
     }
     (out, errors)
@@ -77,11 +159,15 @@ fn decode_user_defined(bytes: &[u8]) -> String
     ensures { result ≡ encode_all (specs.decode_user_defined bytes.now).0 }
 {
     let mut out = String::with_capacity(bytes.len());
-    for &b in bytes {
-        if b < 0x80 {
-            out.push(b as char);
+    let mut i = 0;
+    while i < bytes.len() {
+        let end = ascii_end(bytes, i);
+        if end > i {
+            push_ascii(&mut out, &bytes[i..end]);
+            i = end;
         } else {
-            out.push(char_of(0xF700 + b as u32));
+            user_char(bytes[i], &mut out);
+            i += 1;
         }
     }
     out
@@ -139,6 +225,31 @@ fn utf8_start(b: u8, out: &mut String) -> ((u32, u32, u32, u32, u32), bool)
     }
 }
 
+/// Adds the longest start of the bytes that is UTF-8 to a text, and returns its length.
+#[inline(always)]
+fn push_valid(out: &mut String, bytes: &[u8]) -> usize
+    ensures fits { result ≤ length bytes.now }
+    ensures valid { IsUtf8 (take result bytes.now) }
+    ensures out { out.new ≡ out.old ++ take result bytes.now }
+{
+    match core::str::from_utf8(bytes) {
+        Ok(text) => {
+            out.push_str(text);
+            bytes.len()
+        }
+        Err(error) => {
+            let valid = error.valid_up_to();
+            match core::str::from_utf8(bytes.split_at(valid).0) {
+                Ok(text) => {
+                    out.push_str(text);
+                    valid
+                }
+                Err(_) => 0,
+            }
+        }
+    }
+}
+
 fn decode_utf8(bytes: &[u8]) -> (String, bool)
     ensures text { result.0 ≡ encode_all (specs.decode_utf8 bytes.now).0 }
     ensures errors { result.1 ≡ (specs.decode_utf8 bytes.now).1 }
@@ -146,10 +257,17 @@ fn decode_utf8(bytes: &[u8]) -> (String, bool)
     let mut out = String::with_capacity(bytes.len());
     let mut errors = false;
     let mut state = (0, 0, 0x80, 0xBF, 0);
-    for &b in bytes {
-        let (next, error) = utf8_step(state, b, &mut out);
-        state = next;
-        errors = errors || error;
+    let mut i = 0;
+    while i < bytes.len() {
+        if state.0 == 0 {
+            i += push_valid(&mut out, bytes.split_at(i).1);
+        }
+        if i < bytes.len() {
+            let (next, error) = utf8_step(state, bytes[i], &mut out);
+            state = next;
+            errors = errors | error;
+            i += 1;
+        }
     }
     if state.0 != 0 {
         out.push('\u{FFFD}');
@@ -324,23 +442,73 @@ fn index_of(encoding: u8, c: u32) -> Option<u8>
     None
 }
 
+/// One character in a single-byte encoding: its byte, or a reference, and whether it is that.
+#[inline(always)]
+fn single_byte(encoding: u8, code: u32, out: &mut Vec<u8>) -> bool
+    requires single { 5 ≤ encoding × encoding < 33 }
+    ensures out { out.new ≡ out.old ++ (specs.encode_single_char encoding code).0 }
+    ensures error { result ≡ (specs.encode_single_char encoding code).1 }
+{
+    if code < 0x80 {
+        out.push(code as u8);
+        false
+    } else {
+        match index_of(encoding, code) {
+            Some(i) => {
+                out.push(0x80 + i);
+                false
+            }
+            None => {
+                push_reference(code, out);
+                true
+            }
+        }
+    }
+}
+
+/// One character in x-user-defined.
+#[inline(always)]
+fn user_byte(code: u32, out: &mut Vec<u8>) -> bool
+    ensures out { out.new ≡ out.old ++ (specs.encode_user_defined_char code).0 }
+    ensures error { result ≡ (specs.encode_user_defined_char code).1 }
+{
+    if code < 0x80 {
+        out.push(code as u8);
+        false
+    } else if code >= 0xF780 && code <= 0xF7FF {
+        out.push((code - 0xF700) as u8);
+        false
+    } else {
+        push_reference(code, out);
+        true
+    }
+}
+
 fn encode_single(encoding: u8, text: &str) -> (Vec<u8>, bool)
     requires single { 5 ≤ encoding × encoding < 33 }
     ensures bytes { result.0 ≡ (specs.encode_with (specs.encode_single_char encoding) (characters_of text.now)).0 }
     ensures errors { result.1 ≡ (specs.encode_with (specs.encode_single_char encoding) (characters_of text.now)).1 }
 {
-    let mut out = Vec::with_capacity(text.len());
+    let whole = text.as_bytes();
+    let mut out = Vec::with_capacity(whole.len());
     let mut errors = false;
-    for c in text.chars() {
-        let code = c as u32;
-        if code < 0x80 {
-            out.push(code as u8);
+    let mut rest = text;
+    while rest.len() > 0 {
+        let bytes = rest.as_bytes();
+        let end = ascii_end(bytes, 0);
+        if end > 0 {
+            out.extend_from_copies(bytes.split_at(end).0);
+            rest = rest.split_at(end).1;
         } else {
-            match index_of(encoding, code) {
-                Some(i) => out.push(0x80 + i),
+            let mut chars = rest.chars();
+            match chars.next() {
+                Some(c) => {
+                    let error = single_byte(encoding, c as u32, &mut out);
+                    errors = errors | error;
+                    rest = chars.as_str();
+                }
                 None => {
-                    push_reference(code, &mut out);
-                    errors = true;
+                    rest = "";
                 }
             }
         }
@@ -352,17 +520,28 @@ fn encode_user_defined(text: &str) -> (Vec<u8>, bool)
     ensures bytes { result.0 ≡ (specs.encode_with specs.encode_user_defined_char (characters_of text.now)).0 }
     ensures errors { result.1 ≡ (specs.encode_with specs.encode_user_defined_char (characters_of text.now)).1 }
 {
-    let mut out = Vec::with_capacity(text.len());
+    let whole = text.as_bytes();
+    let mut out = Vec::with_capacity(whole.len());
     let mut errors = false;
-    for c in text.chars() {
-        let code = c as u32;
-        if code < 0x80 {
-            out.push(code as u8);
-        } else if code >= 0xF780 && code <= 0xF7FF {
-            out.push((code - 0xF700) as u8);
+    let mut rest = text;
+    while rest.len() > 0 {
+        let bytes = rest.as_bytes();
+        let end = ascii_end(bytes, 0);
+        if end > 0 {
+            out.extend_from_copies(bytes.split_at(end).0);
+            rest = rest.split_at(end).1;
         } else {
-            push_reference(code, &mut out);
-            errors = true;
+            let mut chars = rest.chars();
+            match chars.next() {
+                Some(c) => {
+                    let error = user_byte(c as u32, &mut out);
+                    errors = errors | error;
+                    rest = chars.as_str();
+                }
+                None => {
+                    rest = "";
+                }
+            }
         }
     }
     (out, errors)

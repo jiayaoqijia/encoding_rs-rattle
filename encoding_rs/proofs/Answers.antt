@@ -13,14 +13,14 @@ from Rattle.core.specs.Lemmas.Text.Utf8 use took_first
 from Rattle.core.specs.Lemmas.Text.Characters use characters_back
 from Rattle.core.specs.Text.Characters use characters_of
 from Rattle.encoding_rs.crate.needs use
-    char_of-returns-goal, decode_single-loop-b-preserved-goal, high_char-returns-goal, leading-loop-b-preserved-goal,
+    char_of-returns-goal, high_char-returns-goal, leading-loop-b-preserved-goal,
     trailing-loop-count-preserved-goal, trailing-returns-goal, decode_utf16-loop-i-preserved-goal,
     decode_utf16-returns-clause-text-goal, byte_at-returns-goal, index_of-loop-i-preserved-goal,
-    index_of-returns-then-high_char-c-goal, encode_single-loop-c-init-goal, encode_single-loop-c-preserved-goal,
-    encode_user_defined-loop-c-init-goal, same-returns-then-len-len-goal, same-returns-then-a-b-goal,
+    index_of-returns-then-high_char-c-goal,
+    same-returns-then-len-len-goal, same-returns-then-a-b-goal,
     same-loop-i-preserved-goal, label_id-overflow_sub-end-goal, label_id-returns-then-front-end-goal,
     label_id-returns-then-same-goal, label_id-loop-i-preserved-goal, label_id-returns-goal, impl-Encoding-decode-index-requires-goal,
-    impl-Encoding-decode_with_bom_removal-index-requires-goal, encode_user_defined-loop-c-preserved-goal, leading-overflow_add-count-goal, decode_utf16-returns-clause-errors-goal
+    impl-Encoding-decode_with_bom_removal-index-requires-goal, leading-overflow_add-count-goal, decode_utf16-returns-clause-errors-goal
 from Rattle.encoding_rs.specs use leading, find_label, label_at, lower, same_bytes, trim, encode_single_char, encode_user_defined_char, encode_with, reference, search_from, unit_of, utf16_after, utf16_from, utf16_unit, decode_single, high_char, is_space, leading, scalar_or_fffd, trailing_at
 from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], append-nil, ◌++◌, ◌∷◌
@@ -56,46 +56,6 @@ char_of-returns known =
           elim (scalar_or known.args.code) [
             | inl scalar ↦ absurd (cc ((known.from_u32.ensures.value known.args.code).1 (refl, scalar), way.in-None.is))
             | inr fffd ↦ way.value-is ∙ sym fffd
-          ]
-    ]
-
-pub decode_single-loop-b-preserved {𝓁} : decode_single-loop-b-preserved-goal {𝓁}
-decode_single-loop-b-preserved known =
-    let inv = known.loop-b.invariant in
-    let enc = known.args.encoding in
-    let b = known.in-Some.field-0.now in
-    let new = known.borrow-next.new in
-    let took : known.loop-b.b-iterator ≡ b ∷ new =
-      subst (λ it. YieldsFirstRef known.loop-b.b-iterator it new) known.in-Some.is known.next.ensures.value.lower in
-    let left = decode_single enc known.loop-b.b-iterator in
-    let at = ap (decode_single enc) took in
-    let whole = decode_single enc known.args.bytes.now in
-    let rest = decode_single enc new in
-    elim known.if-b-lt128.branch [
-      | inl way ↦
-          advance whole left rest known.loop-b.out known.if-b-lt128.out [ b ] known.loop-b.errors known.if-b-lt128.errors false
-            inv.0 inv.1 (at ∙ grind (way.if-b-lt128.is))
-            (way.out-is ∙ way.push.ensures.value ∙ ap (λ it. known.loop-b.out ++ it) (sym (encode_all-one b)))
-            (way.errors-is ∙ grind)
-      | inr way ↦
-          elim way.if-c-eq0.branch [
-            | inl none_there ↦
-                advance whole left rest known.loop-b.out known.if-b-lt128.out [ 0xFFFD ] known.loop-b.errors
-                  known.if-b-lt128.errors true inv.0 inv.1
-                  (at ∙ grind (way.if-b-lt128.is, none_there.if-c-eq0.is, way.high_char-c.ensures.value))
-                  (way.out-is ∙ none_there.out-is ∙ none_there.push-then-c-eq0.ensures.value
-                     ∙ ap (λ it. known.loop-b.out ++ it) (sym (encode_all-one 0xFFFD)))
-                  (way.errors-is ∙ none_there.errors-is ∙ grind)
-            | inr other ↦
-                let ch = high_char enc b in
-                let kept : scalar_or_fffd ch ≡ ch = kept_at singles ((enc - 5) * 128 + (b - 0x80)) (singles_scalar {𝓁}) in
-                advance whole left rest known.loop-b.out known.if-b-lt128.out [ ch ] known.loop-b.errors
-                  known.if-b-lt128.errors false inv.0 inv.1
-                  (at ∙ grind (way.if-b-lt128.is, other.if-c-eq0.is, way.high_char-c.ensures.value))
-                  (way.out-is ∙ other.out-is ∙ other.push-else-c-eq0.ensures.value
-                     ∙ ap (λ it. known.loop-b.out ++ encode it) (other.char_of.ensures.value ∙ ap scalar_or_fffd way.high_char-c.ensures.value ∙ kept)
-                     ∙ ap (λ it. known.loop-b.out ++ it) (sym (encode_all-one ch)))
-                  (way.errors-is ∙ other.errors-is ∙ grind)
           ]
     ]
 
@@ -329,131 +289,6 @@ leading-overflow_add-count known =
       subst (λ it. YieldsFirstRef known.loop-b.b-iterator it new) known.in-Some.is known.next.ensures.value.lower in
     let len : length known.loop-b.b-iterator ≡ suc (length new) = ap length took in
     omega (known.loop-b.invariant.1, len, known.ranges.bytes-length, known.wide_words.address_space)
-
-pub encode_single-loop-c-init {𝓁} : encode_single-loop-c-init-goal {𝓁}
-encode_single-loop-c-init known =
-    let good = known.chars.ensures.is_utf8 in
-    let same : characters_of known.args.text.now ≡ good.0 = ap characters_of good.2 ∙ characters_back good.0 good.1 in
-    let empty : known.with_capacity-out.result ≡ [] = known.with_capacity-out.ensures.value in
-    let whole = encode_with (encode_single_char known.args.encoding) (characters_of known.args.text.now) in
-    let done : (later : List ℕ) × AreScalars later × (known.chars.result ≡ encode_all later)
-        × (whole.0 ≡ known.with_capacity-out.result ++ (encode_with (encode_single_char known.args.encoding) later).0)
-        × (whole.1 ≡ (false || (encode_with (encode_single_char known.args.encoding) later).1)) =
-      (good.0, good.1, known.chars.ensures.same ∙ good.2,
-       ap (λ it. (encode_with (encode_single_char known.args.encoding) it).0) same ∙ ap (λ it. it ++ (encode_with (encode_single_char known.args.encoding) good.0).0) (sym empty),
-       ap (λ it. (encode_with (encode_single_char known.args.encoding) it).1) same) in
-    done
-
-pub encode_single-loop-c-preserved {𝓁} : encode_single-loop-c-preserved-goal {𝓁}
-encode_single-loop-c-preserved known =
-    let inv = known.loop-c.invariant in
-    let c = known.in-Some.field-0 in
-    let new = known.borrow-next.new in
-    let first : IsFirst known.loop-c.c-iterator c new =
-      subst (λ it. Takes IsFirst known.loop-c.c-iterator it new) known.in-Some.is known.next.ensures.value.lower in
-    let took = took_first inv.0 c new inv.1 (subst (λ it. IsFirst it c new) inv.2 first) in
-    let whole = encode_with (encode_single_char known.args.encoding) (characters_of known.args.text.now) in
-    let left = encode_with (encode_single_char known.args.encoding) inv.0 in
-    let rest = encode_with (encode_single_char known.args.encoding) took.0 in
-    let code : known.code.result ≡ c = known.code.is in
-    let finish = λ (bs : List ℕ) (e : Bool) (gives : (encode_single_char known.args.encoding) c ≡ (bs, e))
-        (wrote : known.if-code-lt128.out ≡ known.loop-c.out ++ bs)
-        (erred : known.if-code-lt128.errors ≡ (known.loop-c.errors || e)).
-      let step = encode_advance whole left rest known.loop-c.out known.if-code-lt128.out bs known.loop-c.errors
-        known.if-code-lt128.errors e inv.3 inv.4 (ap (encode_with (encode_single_char known.args.encoding)) took.3 ∙ ap (λ it. (it.0 ++ rest.0, it.1 || rest.1)) gives)
-        wrote erred in
-      let done : (later : List ℕ) × AreScalars later × (new ≡ encode_all later)
-          × (whole.0 ≡ known.if-code-lt128.out ++ (encode_with (encode_single_char known.args.encoding) later).0)
-          × (whole.1 ≡ (known.if-code-lt128.errors || (encode_with (encode_single_char known.args.encoding) later).1)) =
-        (took.0, took.1, took.2, step.0, step.1) in
-      done in
-    elim known.if-code-lt128.branch [
-      | inl way ↦
-          finish [ c ] false (grind (way.if-code-lt128.is, code))
-            (way.out-is ∙ way.push.ensures.value ∙ ap (λ it. known.loop-c.out ++ [ it ]) code) (way.errors-is ∙ grind)
-      | inr way ↦
-          let found = way.index_of.ensures.value in
-          elim way.match-index_of.branch [
-            | inl hit ↦
-                let i = hit.in-Some-index_of.field-0 in
-                let at : search_from known.args.encoding c 0 128 ≡ Some i =
-                  sym (subst (λ it. way.index_of.result ≡ search_from known.args.encoding it 0 128) code found) ∙ hit.in-Some-index_of.is in
-                finish [ 128 + i ] false (grind (way.if-code-lt128.is, code, at))
-                  (way.out-is ∙ hit.out-is ∙ hit.push-in-Some.ensures.value) (way.errors-is ∙ hit.errors-is ∙ grind)
-            | inr miss ↦
-                let at : search_from known.args.encoding c 0 128 ≡ None =
-                  sym (subst (λ it. way.index_of.result ≡ search_from known.args.encoding it 0 128) code found) ∙ miss.in-None.is in
-                finish (reference c) true (grind (way.if-code-lt128.is, code, at))
-                  (way.out-is ∙ miss.out-is ∙ miss.push_reference.ensures.value ∙ ap (λ it. known.loop-c.out ++ reference it) code)
-                  (way.errors-is ∙ miss.errors-is ∙ grind)
-          ]
-    ]
-
-
-pub encode_user_defined-loop-c-init {𝓁} : encode_user_defined-loop-c-init-goal {𝓁}
-encode_user_defined-loop-c-init known =
-    let good = known.chars.ensures.is_utf8 in
-    let same : characters_of known.args.text.now ≡ good.0 = ap characters_of good.2 ∙ characters_back good.0 good.1 in
-    let empty : known.with_capacity-out.result ≡ [] = known.with_capacity-out.ensures.value in
-    let whole = encode_with encode_user_defined_char (characters_of known.args.text.now) in
-    let done : (later : List ℕ) × AreScalars later × (known.chars.result ≡ encode_all later)
-        × (whole.0 ≡ known.with_capacity-out.result ++ (encode_with encode_user_defined_char later).0)
-        × (whole.1 ≡ (false || (encode_with encode_user_defined_char later).1)) =
-      (good.0, good.1, known.chars.ensures.same ∙ good.2,
-       ap (λ it. (encode_with encode_user_defined_char it).0) same ∙ ap (λ it. it ++ (encode_with encode_user_defined_char good.0).0) (sym empty),
-       ap (λ it. (encode_with encode_user_defined_char it).1) same) in
-    done
-
-pub encode_user_defined-loop-c-preserved {𝓁} : encode_user_defined-loop-c-preserved-goal {𝓁}
-encode_user_defined-loop-c-preserved known =
-    let inv = known.loop-c.invariant in
-    let c = known.in-Some.field-0 in
-    let new = known.borrow-next.new in
-    let first : IsFirst known.loop-c.c-iterator c new =
-      subst (λ it. Takes IsFirst known.loop-c.c-iterator it new) known.in-Some.is known.next.ensures.value.lower in
-    let took = took_first inv.0 c new inv.1 (subst (λ it. IsFirst it c new) inv.2 first) in
-    let whole = encode_with encode_user_defined_char (characters_of known.args.text.now) in
-    let left = encode_with encode_user_defined_char inv.0 in
-    let rest = encode_with encode_user_defined_char took.0 in
-    let code : known.code.result ≡ c = known.code.is in
-    let finish = λ (bs : List ℕ) (e : Bool) (gives : encode_user_defined_char c ≡ (bs, e))
-        (wrote : known.if-code-lt128.out ≡ known.loop-c.out ++ bs)
-        (erred : known.if-code-lt128.errors ≡ (known.loop-c.errors || e)).
-      let step = encode_advance whole left rest known.loop-c.out known.if-code-lt128.out bs known.loop-c.errors
-        known.if-code-lt128.errors e inv.3 inv.4 (ap (encode_with encode_user_defined_char) took.3 ∙ ap (λ it. (it.0 ++ rest.0, it.1 || rest.1)) gives)
-        wrote erred in
-      let done : (later : List ℕ) × AreScalars later × (new ≡ encode_all later)
-          × (whole.0 ≡ known.if-code-lt128.out ++ (encode_with encode_user_defined_char later).0)
-          × (whole.1 ≡ (known.if-code-lt128.errors || (encode_with encode_user_defined_char later).1)) =
-        (took.0, took.1, took.2, step.0, step.1) in
-      done in
-    elim known.if-code-lt128.branch [
-      | inl way ↦
-          finish [ c ] false (grind (way.if-code-lt128.is, code))
-            (way.out-is ∙ way.push.ensures.value ∙ ap (λ it. known.loop-c.out ++ [ it ]) code) (way.errors-is ∙ grind)
-      | inr way ↦
-          elim way.after-if-code-ge63360.branch [
-            | inl hit ↦
-                finish [ c - 0xF700 ] false (grind (way.if-code-lt128.is, hit.if-code-ge63360.is, hit.if-code-le63487.is, code))
-                  (way.out-is ∙ hit.out-is ∙ hit.push-then-code-le63487.ensures.value
-                     ∙ ap (λ it. known.loop-c.out ++ [ it - 63232 ]) code)
-                  (way.errors-is ∙ hit.errors-is ∙ grind)
-            | inr miss ↦
-                let outside : (c < 0xF780) ⊎ (0xF7FF < c) =
-                  elim miss.not-then-code-ge63360.branch [
-                    | inl low ↦ inl (omega (low.if-code-ge63360.is, code))
-                    | inr high ↦ inr (omega (high.if-code-le63487.is, code))
-                  ] in
-                let gives : encode_user_defined_char c ≡ (reference c, true) =
-                  elim outside [
-                    | inl low ↦ grind (way.if-code-lt128.is, code, low)
-                    | inr high ↦ grind (way.if-code-lt128.is, code, high)
-                  ] in
-                finish (reference c) true gives
-                  (way.out-is ∙ miss.out-is ∙ miss.push_reference.ensures.value ∙ ap (λ it. known.loop-c.out ++ reference it) code)
-                  (way.errors-is ∙ miss.errors-is ∙ grind)
-          ]
-    ]
 
 pub impl-Encoding-decode-index-requires {𝓁} : impl-Encoding-decode-index-requires-goal {𝓁}
 impl-Encoding-decode-index-requires known = bom_fits _ _ (sym known.bom.ensures.value ∙ known.in-Some.is)

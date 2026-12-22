@@ -83,16 +83,22 @@ output_encoding encoding =
 abbrev pub high_char : (encoding b : ℕ) → ℕ
 high_char encoding b = get_or singles ((encoding - first_single) * 128 + (b - 0x80)) 0
 
+-- What one byte gives.
+abbrev pub single_char : (encoding b : ℕ) → List ℕ × Bool
+single_char encoding b =
+    cond (ltb b 0x80) ([ b ], false)
+      (cond (eqb (high_char encoding b) 0) ([ FFFD ], true) ([ high_char encoding b ], false))
+
 abbrev pub decode_single : (encoding : ℕ) → List ℕ → List ℕ × Bool
 decode_single _ [] = ([], false)
-decode_single encoding (b ∷ rest) =
-    then (cond (ltb b 0x80) ([ b ], false)
-        (cond (eqb (high_char encoding b) 0) ([ FFFD ], true) ([ high_char encoding b ], false)))
-      (decode_single encoding rest)
+decode_single encoding (b ∷ rest) = then (single_char encoding b) (decode_single encoding rest)
+
+abbrev pub user_char : (b : ℕ) → List ℕ × Bool
+user_char b = ([ cond (ltb b 0x80) b (0xF700 + b) ], false)
 
 abbrev pub decode_user_defined : List ℕ → List ℕ × Bool
 decode_user_defined [] = ([], false)
-decode_user_defined (b ∷ rest) = then ([ cond (ltb b 0x80) b (0xF700 + b) ], false) (decode_user_defined rest)
+decode_user_defined (b ∷ rest) = then (user_char b) (decode_user_defined rest)
 
 -- ---- UTF-8, as the standard's decoder: the bytes still needed, those seen, the bounds of the next, and the code
 -- point so far.

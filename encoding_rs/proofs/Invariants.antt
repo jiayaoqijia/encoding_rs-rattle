@@ -10,6 +10,7 @@ from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from RattleGenerated.Prelude use None, Some
 from Rattle.core.specs.Text.Characters use characters_of
 from Rattle.core.specs.Text.Utf8 use AreScalars, encode_all
+from Rattle.core.specs.Text.Str use IsAscii
 use Rattle.encoding_rs.crate.given {𝓁} as asked_for
 use Rattle.encoding_rs.specs as specs
 from Rattle.encoding_rs.specs.Data use labels
@@ -20,23 +21,42 @@ from std.Path use ◌≡◌
 
 abbrev pub decode_single : asked_for.decode_single-given
 decode_single = record {
-  loop-b = λ now.
-    (encode_all (specs.decode_single now.encoding now.bytes.now).0 ≡ now.out ++ encode_all (specs.decode_single now.encoding now.b-iterator).0)
-    × ((specs.decode_single now.encoding now.bytes.now).1 ≡ (now.errors || (specs.decode_single now.encoding now.b-iterator).1));
+  loop-i = λ now.
+    (now.i ≤ length now.bytes.now)
+    × (encode_all (specs.decode_single now.encoding now.bytes.now).0
+        ≡ now.out ++ encode_all (specs.decode_single now.encoding (drop now.i now.bytes.now)).0)
+    × ((specs.decode_single now.encoding now.bytes.now).1
+        ≡ (now.errors || (specs.decode_single now.encoding (drop now.i now.bytes.now)).1));
+  loop-i-measure = λ now. length now.bytes - now.i;
 }
 
 abbrev pub decode_user_defined : asked_for.decode_user_defined-given
 decode_user_defined = record {
-  loop-b = λ now.
-    encode_all (specs.decode_user_defined now.bytes.now).0 ≡ now.out ++ encode_all (specs.decode_user_defined now.b-iterator).0;
+  loop-i = λ now.
+    (now.i ≤ length now.bytes.now)
+    × (encode_all (specs.decode_user_defined now.bytes.now).0
+        ≡ now.out ++ encode_all (specs.decode_user_defined (drop now.i now.bytes.now)).0);
+  loop-i-measure = λ now. length now.bytes - now.i;
 }
 
 abbrev pub decode_utf8 : asked_for.decode_utf8-given
 decode_utf8 = record {
-  loop-b = λ now.
-    specs.Valid now.state
-    × (encode_all (specs.utf8_from specs.fresh now.bytes.now).0 ≡ now.out ++ encode_all (specs.utf8_from now.state now.b-iterator).0)
-    × ((specs.utf8_from specs.fresh now.bytes.now).1 ≡ (now.errors || (specs.utf8_from now.state now.b-iterator).1));
+  loop-i = λ now.
+    (now.i ≤ length now.bytes.now)
+    × specs.Valid now.state
+    × (encode_all (specs.utf8_from specs.fresh now.bytes.now).0
+        ≡ now.out ++ encode_all (specs.utf8_from now.state (drop now.i now.bytes.now)).0)
+    × ((specs.utf8_from specs.fresh now.bytes.now).1
+        ≡ (now.errors || (specs.utf8_from now.state (drop now.i now.bytes.now)).1));
+  loop-i-measure = λ now. length now.bytes - now.i;
+}
+
+abbrev pub ascii_end : asked_for.ascii_end-given
+ascii_end = record {
+  blocks = λ now. (now.start ≤ now.i) × (now.i ≤ length now.bytes.now) × IsAscii (drop now.start (take now.i now.bytes.now));
+  blocks-measure = λ now. length now.bytes - now.i;
+  tail = λ now. (now.start ≤ now.i) × (now.i ≤ length now.bytes.now) × IsAscii (drop now.start (take now.i now.bytes.now));
+  tail-measure = λ now. length now.bytes - now.i;
 }
 
 abbrev pub decode_utf16 : asked_for.decode_utf16-given
@@ -59,22 +79,24 @@ index_of = record {
 
 abbrev pub encode_single : asked_for.encode_single-given
 encode_single = record {
-  loop-c = λ now.
-    (left : List ℕ) × AreScalars left × (now.c-iterator ≡ encode_all left)
+  loop-rest = λ now.
+    (left : List ℕ) × AreScalars left × (now.rest.now ≡ encode_all left)
     × ((specs.encode_with (specs.encode_single_char now.encoding) (characters_of now.text.now)).0
         ≡ now.out ++ (specs.encode_with (specs.encode_single_char now.encoding) left).0)
     × ((specs.encode_with (specs.encode_single_char now.encoding) (characters_of now.text.now)).1
         ≡ (now.errors || (specs.encode_with (specs.encode_single_char now.encoding) left).1));
+  loop-rest-measure = λ now. length now.rest.now;
 }
 
 abbrev pub encode_user_defined : asked_for.encode_user_defined-given
 encode_user_defined = record {
-  loop-c = λ now.
-    (left : List ℕ) × AreScalars left × (now.c-iterator ≡ encode_all left)
+  loop-rest = λ now.
+    (left : List ℕ) × AreScalars left × (now.rest.now ≡ encode_all left)
     × ((specs.encode_with specs.encode_user_defined_char (characters_of now.text.now)).0
         ≡ now.out ++ (specs.encode_with specs.encode_user_defined_char left).0)
     × ((specs.encode_with specs.encode_user_defined_char (characters_of now.text.now)).1
         ≡ (now.errors || (specs.encode_with specs.encode_user_defined_char left).1));
+  loop-rest-measure = λ now. length now.rest.now;
 }
 
 abbrev pub leading : asked_for.leading-given

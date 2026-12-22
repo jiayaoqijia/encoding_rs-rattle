@@ -8,7 +8,9 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Lemmas
 pub mod Tables
+pub mod Runs
 pub mod Answers
+pub mod Fast
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.encoding_rs.crate.proofs.Lemmas use encode_all-append, encode_all-cons, encode_all-one, user_defined-errors

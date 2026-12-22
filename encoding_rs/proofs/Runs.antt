@@ -1,0 +1,245 @@
+-- Copyright 2026 The encoding_rs-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Facts for the fast paths: runs of ASCII, and stretches of valid UTF-8, give what the definition gives one byte at a
+-- time.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use None, Option, Some
+from Rattle.core.specs.Lemmas.Text.Utf8 use encode_ascii, encode_length
+from Rattle.core.specs.Numbers.Simd use any
+from Rattle.core.specs.Text.Str use IsAscii
+from Rattle.core.specs.Text.Utf8 use AreScalars, IsScalar, IsUtf8, encode, encode_all, last_bits
+from Rattle.encoding_rs.specs use
+    FFFD, Valid, decode_single, decode_user_defined, encode_single_char, encode_user_defined_char, encode_with, fresh, high_char, scalar_or_fffd, then, utf8_from, utf8_start,
+    utf8_step
+from Rattle.encoding_rs.crate.proofs.Lemmas use advance, encode_all-append, scalar_keeps
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_at
+from native.Bool use eqb, leb, ltb
+from native.List use
+    drop, drop-append_of_le, drop-drop, get_elem?, length, length-append, length-drop, length-take_of_le, replicate, take, take-add,
+    take-append-drop
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], append-nil, append_assoc, zip_with, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Lanes and runs
+
+-- Every lane is below 128, if none is 128 or more.
+pub lanes-below : (group : List ℕ) (n i byte : ℕ) → any (zip_with leb (replicate n 128) group) ≡ false
+    → length group ≤ n
+    → get_elem? group i ≡ Some byte
+    → byte < 128
+unfolding replicate zip_with
+lanes-below [] n i byte none_are fits at = absurd (grind only at)
+lanes-below (x ∷ group) zero i byte none_are fits at = absurd (omega only fits)
+lanes-below (x ∷ group) (suc n) zero byte none_are fits at = grind only (none_are, at)
+lanes-below (x ∷ group) (suc n) (suc i) byte none_are fits at =
+    lanes-below group n i byte (grind only none_are) (omega only fits) at
+
+pub ascii-nil : IsAscii []
+ascii-nil i byte below _ = absurd (omega only below)
+
+pub ascii-cons : (x : ℕ) (xs : List ℕ) → x < 0x80 → IsAscii xs → IsAscii (x ∷ xs)
+ascii-cons x xs small rest zero byte _ at = grind only (small, at)
+ascii-cons x xs small rest (suc i) byte below at = rest i byte (omega only below) at
+
+pub ascii-head : (x : ℕ) (xs : List ℕ) → IsAscii (x ∷ xs) → x < 0x80
+ascii-head x xs all = all 0 x omega refl
+
+pub ascii-tail : (x : ℕ) (xs : List ℕ) → IsAscii (x ∷ xs) → IsAscii xs
+ascii-tail x xs all i byte below at = all (suc i) byte (omega only below) at
+
+pub ascii-append : (xs ys : List ℕ) → IsAscii xs → IsAscii ys → IsAscii (xs ++ ys)
+ascii-append [] ys _ k = k
+ascii-append (x ∷ xs) ys h k =
+    ascii-cons x (xs ++ ys) (ascii-head x xs h) (ascii-append xs ys (ascii-tail x xs h) k)
+
+-- The bytes from `start` to `i + k` are those to `i`, and then `k` more.
+pub window : (bytes : List ℕ) (start i k : ℕ) → start ≤ i → i + k ≤ length bytes
+    → drop start (take (i + k) bytes) ≡ drop start (take i bytes) ++ take k (drop i bytes)
+window bytes start i k before fits =
+    ap (drop start) (take-add i k bytes)
+    ∙ drop-append_of_le start (take i bytes) (take k (drop i bytes)) (omega only (before, fits, length-take_of_le i bytes (omega only fits)))
+
+-- The bytes from `i` on are those to `end`, and then the rest.
+pub split_at_end : (bytes : List ℕ) (i end : ℕ) → i ≤ end → end ≤ length bytes
+    → drop i bytes ≡ drop i (take end bytes) ++ drop end bytes
+split_at_end bytes i end before fits =
+    ap (drop i) (sym (take-append-drop end bytes))
+    ∙ drop-append_of_le i (take end bytes) (drop end bytes) (omega only (before, fits, length-take_of_le end bytes fits))
+
+pub ascii-encode_all : (xs : List ℕ) → IsAscii xs → encode_all xs ≡ xs
+ascii-encode_all [] _ = refl
+ascii-encode_all (x ∷ xs) all =
+    ap (λ it. it ++ encode_all xs) (encode_ascii (ascii-head x xs all))
+    ∙ ap (λ it. x ∷ it) (ascii-encode_all xs (ascii-tail x xs all))
+
+pub single-ascii : (e : ℕ) (xs ys : List ℕ) → IsAscii xs
+    → decode_single e (xs ++ ys) ≡ then (xs, false) (decode_single e ys)
+single-ascii e [] ys _ = refl
+single-ascii e (x ∷ xs) ys all =
+    let small = ascii-head x xs all in
+    let later = single-ascii e xs ys (ascii-tail x xs all) in
+    grind (small, later)
+
+pub user_defined-ascii : (xs ys : List ℕ) → IsAscii xs
+    → decode_user_defined (xs ++ ys) ≡ then (xs, false) (decode_user_defined ys)
+user_defined-ascii [] ys _ = refl
+user_defined-ascii (x ∷ xs) ys all =
+    let small = ascii-head x xs all in
+    let later = user_defined-ascii xs ys (ascii-tail x xs all) in
+    grind (small, later)
+
+-- ---- Valid UTF-8
+
+-- A state that needs no byte acts as the fresh one.
+pub fresh-like : (state : ℕ × ℕ × ℕ × ℕ × ℕ) → state.0 ≡ 0 → (bytes : List ℕ) → utf8_from state bytes ≡ utf8_from fresh bytes
+fresh-like state none [] = grind only none
+fresh-like (needed, seen, low, high, code) none (b ∷ rest) = grind only none
+
+pub utf8-one : (c : ℕ) → IsScalar c → (ys : List ℕ)
+    → utf8_from fresh (encode c ++ ys) ≡ then (c ∷ [], false) (utf8_from fresh ys)
+utf8-one c scalar ys =
+    let keeps = scalar_keeps c scalar in
+    let size : (c < 0x80) ⊎ ((0x80 ≤ c × c < 0x800) ⊎ ((0x800 ≤ c × c < 0x10000) ⊎ (0x10000 ≤ c))) = omega in
+    elim size [
+      | inl one ↦ grind (one)
+      | inr more ↦ elim more [
+          | inl two ↦ grind (two, keeps)
+          | inr most ↦ elim most [
+              | inl three ↦ grind (three, keeps, scalar)
+              | inr four ↦ grind (four, keeps, scalar)
+            ]
+        ]
+    ]
+
+pub utf8-all : (cs : List ℕ) → AreScalars cs → (ys : List ℕ)
+    → utf8_from fresh (encode_all cs ++ ys) ≡ then (cs, false) (utf8_from fresh ys)
+utf8-all [] _ ys = refl
+utf8-all (c ∷ cs) scalars ys =
+    let one = utf8-one c scalars.0 (encode_all cs ++ ys) in
+    let later = utf8-all cs scalars.1 ys in
+    ap (utf8_from fresh) (append_assoc (encode c) (encode_all cs) ys) ∙ one ∙ grind (later)
+
+-- What the loop of the UTF-8 decoder keeps.
+abbrev pub Inv8 : (bytes out : List ℕ) (errors : Bool) (state : ℕ × ℕ × ℕ × ℕ × ℕ) (i : ℕ) → Type 0
+Inv8 bytes out errors state i =
+    (i ≤ length bytes)
+    × Valid state
+    × (encode_all (utf8_from fresh bytes).0 ≡ out ++ encode_all (utf8_from state (drop i bytes)).0)
+    × ((utf8_from fresh bytes).1 ≡ (errors || (utf8_from state (drop i bytes)).1))
+
+pub moved8 : (bytes : List ℕ) {out out' : List ℕ} {errors errors' : Bool} {state state' : ℕ × ℕ × ℕ × ℕ × ℕ} {i i' : ℕ}
+    → Inv8 bytes out errors state i → out' ≡ out → errors' ≡ errors → state' ≡ state → i' ≡ i
+    → Inv8 bytes out' errors' state' i'
+moved8 bytes {out} {out'} {errors} {errors'} {state} {state'} {i} {i'} h p q r t =
+    subst (λ x. Inv8 bytes x errors' state' i') (sym p) (
+      subst (λ x. Inv8 bytes out x state' i') (sym q) (
+        subst (λ x. Inv8 bytes out errors x i') (sym r) (
+          subst (λ x. Inv8 bytes out errors state x) (sym t) h)))
+
+-- A valid stretch, read at once.
+pub fast8 : (bytes out out' : List ℕ) (errors : Bool) (state : ℕ × ℕ × ℕ × ℕ × ℕ) (i v : ℕ)
+    → Inv8 bytes out errors state i
+    → state.0 ≡ 0
+    → v ≤ length (drop i bytes)
+    → IsUtf8 (take v (drop i bytes))
+    → out' ≡ out ++ take v (drop i bytes)
+    → Inv8 bytes out' errors state (i + v)
+fast8 bytes out out' errors state i v h none fits (cs, scalars, same) wrote =
+    let rest = drop (i + v) bytes in
+    let split : drop i bytes ≡ encode_all cs ++ rest =
+      sym (take-append-drop v (drop i bytes))
+      ∙ ap (λ it. it ++ drop v (drop i bytes)) same
+      ∙ ap (λ it. encode_all cs ++ it) (drop-drop v i bytes) in
+    let left : utf8_from state (drop i bytes) ≡ (cs ++ (utf8_from state rest).0, false || (utf8_from state rest).1) =
+      fresh-like state none (drop i bytes) ∙ ap (utf8_from fresh) split ∙ utf8-all cs scalars rest
+      ∙ ap (λ it. then (cs, false) it) (sym (fresh-like state none rest)) in
+    let next = advance (utf8_from fresh bytes) (utf8_from state (drop i bytes)) (utf8_from state rest) out out' cs
+      errors errors false h.2 h.3 left (wrote ∙ ap (λ it. out ++ it) same) (grind) in
+    (omega only (h.0, fits, length-drop i bytes), h.1, next.0, next.1)
+
+-- One byte, read by the step.
+pub step8 : (bytes out out' : List ℕ) (errors e : Bool) (state next : ℕ × ℕ × ℕ × ℕ × ℕ) (i b : ℕ)
+    → Inv8 bytes out errors state i
+    → i < length bytes
+    → get_elem? bytes i ≡ Some b
+    → Valid next
+    → next ≡ (utf8_step state b).2
+    → e ≡ (utf8_step state b).1
+    → out' ≡ out ++ encode_all (utf8_step state b).0
+    → Inv8 bytes out' (errors || e) next (i + 1)
+step8 bytes out out' errors e state next i b h below at valid is_next is_e wrote =
+    let st = utf8_step state b in
+    let rest = drop (i + 1) bytes in
+    let after : suc i ≡ i + 1 = omega in
+    let left : utf8_from state (drop i bytes) ≡ (st.0 ++ (utf8_from next rest).0, st.1 || (utf8_from next rest).1) =
+      ap (utf8_from state) (drop_at bytes i at ∙ ap (λ n. b ∷ drop n bytes) after)
+      ∙ ap (λ s. then (st.0, st.1) (utf8_from s rest)) (sym is_next) in
+    let next' = advance (utf8_from fresh bytes) (utf8_from state (drop i bytes)) (utf8_from next rest) out out' st.0
+      errors (errors || e) st.1 h.2 h.3 left wrote (ap (λ it. errors || it) is_e) in
+    (omega only below, valid, next'.0, next'.1)
+
+-- ---- Encoding runs of ASCII
+
+-- The first byte of a character that is not ASCII is not ASCII.
+pub encode-big : (c : ℕ) → 0x80 ≤ c → (b : ℕ) × (r : List ℕ) × (encode c ≡ b ∷ r) × (0x80 ≤ b)
+encode-big c big =
+    let size : (c < 0x800) ⊎ ((0x800 ≤ c × c < 0x10000) ⊎ (0x10000 ≤ c)) = omega in
+    elim size [
+      | inl two ↦ (0xc0 + c / 0x40, last_bits c ∷ [], grind (big, two), omega)
+      | inr more ↦ elim more [
+          | inl three ↦ (0xe0 + c / 0x1000, last_bits (c / 0x40) ∷ last_bits c ∷ [], grind (big, three), omega)
+          | inr four ↦
+              (0xf0 + c / 0x40000, last_bits (c / 0x1000) ∷ last_bits (c / 0x40) ∷ last_bits c ∷ [], grind (big, four), omega)
+        ]
+    ]
+
+-- A text whose first `n` bytes are ASCII starts with those `n` characters.
+pub ascii-front : (left : List ℕ) (n : ℕ) → AreScalars left → n ≤ length (encode_all left)
+    → IsAscii (take n (encode_all left))
+    → (front : List ℕ) × (back : List ℕ) × (left ≡ front ++ back) × IsAscii front
+      × (take n (encode_all left) ≡ front) × (drop n (encode_all left) ≡ encode_all back) × AreScalars back
+ascii-front left zero h _ _ = ([], left, refl, ascii-nil, refl, refl, h)
+ascii-front [] (suc n) _ fits _ = absurd (omega only fits)
+ascii-front (c ∷ r) (suc n) h fits all =
+    let ways : (c < 0x80) ⊎ (0x80 ≤ c) = omega in
+    elim ways [
+      | inl small ↦
+          let same : encode_all (c ∷ r) ≡ c ∷ encode_all r = ap (λ it. it ++ encode_all r) (encode_ascii small) in
+          let all' : IsAscii (c ∷ take n (encode_all r)) = subst (λ it. IsAscii (take (suc n) it)) same all in
+          let fits' : n ≤ length (encode_all r) = omega only (subst (λ it. suc n ≤ length it) same fits) in
+          let later = ascii-front r n h.1 fits' (ascii-tail c (take n (encode_all r)) all') in
+          (c ∷ later.0, later.1, ap (λ it. c ∷ it) later.2, ascii-cons c later.0 small later.3,
+           ap (take (suc n)) same ∙ ap (λ it. c ∷ it) later.4, ap (drop (suc n)) same ∙ later.5, later.6)
+      | inr big ↦
+          let (b, rb, is, large) = encode-big c big in
+          let same : encode_all (c ∷ r) ≡ b ∷ (rb ++ encode_all r) = ap (λ it. it ++ encode_all r) is in
+          let all' : IsAscii (b ∷ take n (rb ++ encode_all r)) = subst (λ it. IsAscii (take (suc n) it)) same all in
+          absurd (omega only (large, ascii-head b (take n (rb ++ encode_all r)) all'))
+    ]
+
+pub single-encode-ascii : (e : ℕ) (xs ys : List ℕ) → IsAscii xs
+    → encode_with (encode_single_char e) (xs ++ ys)
+      ≡ (xs ++ (encode_with (encode_single_char e) ys).0, false || (encode_with (encode_single_char e) ys).1)
+single-encode-ascii e [] ys _ = grind
+single-encode-ascii e (x ∷ xs) ys all =
+    let small = ascii-head x xs all in
+    let later = single-encode-ascii e xs ys (ascii-tail x xs all) in
+    grind (small, later)
+
+pub user-encode-ascii : (xs ys : List ℕ) → IsAscii xs
+    → encode_with encode_user_defined_char (xs ++ ys)
+      ≡ (xs ++ (encode_with encode_user_defined_char ys).0, false || (encode_with encode_user_defined_char ys).1)
+user-encode-ascii [] ys _ = grind
+user-encode-ascii (x ∷ xs) ys all =
+    let small = ascii-head x xs all in
+    let later = user-encode-ascii xs ys (ascii-tail x xs all) in
+    grind (small, later)
+
+-- The characters of nothing are none.
+pub scalars-none : (left : List ℕ) → encode_all left ≡ [] → left ≡ []
+scalars-none [] _ = refl
+scalars-none (c ∷ r) same = absurd (omega only (encode_length c, ap length same, length-append (encode c) (encode_all r)))

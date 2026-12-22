@@ -1,0 +1,511 @@
+-- Copyright 2026 The encoding_rs-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The goals of the fast paths that the default tactic leaves.
+from RattleGenerated.Prelude use ThisTarget
+mod Fast ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use Err, None, Ok, Some
+from Rattle.core.specs.Lemmas.Text.Characters use utf8_of_ascii
+from Rattle.core.specs.Lemmas.Text.Utf8 use utf8_empty
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_at
+from Rattle.core.specs.Text.Str use IsAscii
+from Rattle.core.specs.Text.Utf8 use AreScalars, IsFirst, IsUtf8, Takes, encode, encode_all
+from Rattle.core.specs.Lemmas.Text.Utf8 use encode_length, took_first
+from Rattle.core.specs.Lemmas.Text.Str use after_prefix, test_in
+from Rattle.core.specs.Lemmas.Text.Characters use characters_back
+from Rattle.core.specs.Text.Characters use characters_of
+from Rattle.encoding_rs.crate.needs use
+    encode_single-loop-rest-init-goal, encode_single-loop-rest-preserved-goal, encode_single-loop-rest-smaller-goal,
+    encode_single-split_at-rest-allowed-goal, encode_single-returns-clause-bytes-goal,
+    encode_user_defined-loop-rest-init-goal, encode_user_defined-loop-rest-preserved-goal, encode_user_defined-loop-rest-smaller-goal,
+    encode_user_defined-split_at-rest-allowed-goal, encode_user_defined-returns-clause-bytes-goal,
+    starts_ascii-returns-goal, ascii_end-blocks-preserved-goal, ascii_end-tail-preserved-goal, push_ascii-returns-goal,
+    single_char-returns-clause-out-goal, decode_single-loop-i-preserved-goal, decode_user_defined-loop-i-preserved-goal,
+    push_valid-returns-clause-valid-goal, push_valid-returns-clause-out-goal, decode_utf8-loop-i-preserved-goal,
+    decode_utf8-returns-clause-text-goal
+from Rattle.encoding_rs.crate.proofs.Lemmas use advance, encode_advance, user_defined-errors, drop_all, encode_all-one, kept_at, scalar_keeps
+from Rattle.encoding_rs.crate.proofs.Runs use
+    Inv8, fast8, moved8, step8, ascii-front, scalars-none, single-encode-ascii, user-encode-ascii,
+    ascii-append, ascii-cons, ascii-encode_all, ascii-nil, fresh-like, lanes-below, single-ascii, split_at_end,
+    user_defined-ascii, utf8-all, window
+from Rattle.encoding_rs.crate.proofs.Tables use singles_scalar
+from Rattle.encoding_rs.specs use
+    FFFD, Valid, encode_single_char, encode_user_defined_char, encode_with, decode_single, decode_user_defined, fresh, high_char, scalar_or_fffd, single_char, then, user_char,
+    utf8_from, utf8_step
+from Rattle.encoding_rs.specs.Data use singles
+from native.List use
+    drop, drop-drop, get_elem?, length, length-append, length-drop, take, take-append-drop, take_of_length-le
+from std.Bool use Bool, false, not, true, ◌||◌
+from native.Bool use leb
+from Rattle.core.specs.Numbers.Simd use any
+from native.List use replicate
+from std.List use zip_with
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+empty-of : (xs : List ℕ) → length xs ≤ 0 → xs ≡ []
+empty-of [] _ = refl
+empty-of (x ∷ xs) h = absurd (omega only h)
+
+-- ---- Runs of ASCII
+
+pub starts_ascii-returns {𝓁} : starts_ascii-returns-goal {𝓁}
+starts_ascii-returns known is i byte below at =
+    let none : known.any.result ≡ false = unset known.any.result is in
+    let lanes : any (zip_with leb known.splat.result known.from_slice.result) ≡ false =
+      ap any (sym known.simd_ge.ensures.value) ∙ sym known.any.ensures.value ∙ none in
+    let lanes' : any (zip_with leb (replicate 32 128) known.from_slice.result) ≡ false =
+      subst (λ it. any (zip_with leb it known.from_slice.result) ≡ false) known.splat.ensures.value lanes in
+    lanes-below known.from_slice.result 32 i byte lanes' (omega only (known.from_slice.range-length))
+      (ap (λ it. get_elem? it i) known.from_slice.ensures.value ∙ at)
+  where
+    unset : (b : Bool) → not b ≡ true → b ≡ false
+    unset true clash = absurd (cc only clash)
+    unset false _ = refl
+
+pub ascii_end-blocks-preserved {𝓁} : ascii_end-blocks-preserved-goal {𝓁}
+ascii_end-blocks-preserved known =
+    let inv = known.blocks.invariant in
+    let bytes = known.args.bytes.now in
+    let i = known.blocks.i in
+    let fits : i + 32 ≤ length bytes = omega only (known.blocks-test.is, known.len.ensures.value, inv.1) in
+    let block : IsAscii (take 32 (drop i bytes)) =
+      subst (λ it. IsAscii (take 32 it)) known.split_at.ensures.rest (known.starts_ascii.ensures.value known.if-not-starts_ascii.is) in
+    let joined : IsAscii (drop known.args.start (take (i + 32) bytes)) =
+      subst IsAscii (sym (window bytes known.args.start i 32 inv.0 fits))
+        (ascii-append (drop known.args.start (take i bytes)) (take 32 (drop i bytes)) inv.2 block) in
+    (omega only (inv.0, known.i.is), omega only (fits, known.i.is),
+     subst (λ n. IsAscii (drop known.args.start (take n bytes))) (sym known.i.is) joined)
+
+pub ascii_end-tail-preserved {𝓁} : ascii_end-tail-preserved-goal {𝓁}
+ascii_end-tail-preserved known =
+    let inv = known.tail.invariant in
+    let bytes = known.args.bytes.now in
+    let i = known.tail.i in
+    let b = known.element-bytes.value in
+    let fits : i + 1 ≤ length bytes = omega only (known.tail-test.is, known.len-2.ensures.value) in
+    let one : take 1 (drop i bytes) ≡ b ∷ [] = ap (take 1) (drop_at bytes i known.element-bytes.is) in
+    let block : IsAscii (take 1 (drop i bytes)) =
+      subst IsAscii (sym one) (ascii-cons b [] known.if-bytes-ge128.is ascii-nil) in
+    let joined : IsAscii (drop known.args.start (take (i + 1) bytes)) =
+      subst IsAscii (sym (window bytes known.args.start i 1 inv.0 fits))
+        (ascii-append (drop known.args.start (take i bytes)) (take 1 (drop i bytes)) inv.2 block) in
+    (omega only (inv.0, known.i.is), omega only (fits, known.i.is),
+     subst (λ n. IsAscii (drop known.args.start (take n bytes))) (sym known.i.is) joined)
+
+pub push_ascii-returns {𝓁} : push_ascii-returns-goal {𝓁}
+push_ascii-returns known =
+    let facts = known.from_utf8.ensures.value in
+    elim known.match-from_utf8.branch [
+      | inl way ↦
+          let got = subst (λ r. elim r [ | Ok text ↦ IsUtf8 known.args.bytes.now × (text.now ≡ known.args.bytes.now) | Err _ ↦ ¬ (IsUtf8 known.args.bytes.now) ]) way.in-Ok.is facts in
+          way.push_str.ensures.value ∙ ap (λ it. known.args.out.old ++ it) got.1
+      | inr way ↦
+          let got = subst (λ r. elim r [ | Ok text ↦ IsUtf8 known.args.bytes.now × (text.now ≡ known.args.bytes.now) | Err _ ↦ ¬ (IsUtf8 known.args.bytes.now) ]) way.in-Err.is facts in
+          absurd (got (utf8_of_ascii known.args.bytes.now known.requires))
+    ]
+
+-- ---- Single-byte encodings and x-user-defined
+
+pub single_char-returns-clause-out {𝓁} : single_char-returns-clause-out-goal {𝓁}
+single_char-returns-clause-out known =
+    let enc = known.args.encoding in
+    let b = known.args.b in
+    elim known.if-b-lt128.branch [
+      | inl way ↦ way.push.ensures.value ∙ grind (way.if-b-lt128.is, encode_all-one b)
+      | inr way ↦
+          elim way.if-c-eq0.branch [
+            | inl none_there ↦
+                none_there.push-then-c-eq0.ensures.value
+                ∙ grind (way.if-b-lt128.is, none_there.if-c-eq0.is, way.high_char-c.ensures.value, encode_all-one 0xFFFD)
+            | inr other ↦
+                let ch = high_char enc b in
+                let kept : scalar_or_fffd ch ≡ ch = kept_at singles ((enc - 5) * 128 + (b - 0x80)) (singles_scalar {𝓁}) in
+                let is_ch : other.char_of.result ≡ ch =
+                  other.char_of.ensures.value ∙ ap scalar_or_fffd way.high_char-c.ensures.value ∙ kept in
+                other.push-else-c-eq0.ensures.value
+                ∙ ap (λ it. known.args.out.old ++ encode it) is_ch
+                ∙ grind (way.if-b-lt128.is, other.if-c-eq0.is, way.high_char-c.ensures.value, encode_all-one ch)
+          ]
+    ]
+
+pub decode_single-loop-i-preserved {𝓁} : decode_single-loop-i-preserved-goal {𝓁}
+decode_single-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let enc = known.args.encoding in
+    let bytes = known.args.bytes.now in
+    let i = known.loop-i.i in
+    let whole = decode_single enc bytes in
+    let left = decode_single enc (drop i bytes) in
+    elim known.if-end-i.branch [
+      | inl way ↦
+          let end = known.ascii_end-end.result in
+          let fits = known.ascii_end-end.ensures.fits in
+          let part = drop i (take end bytes) in
+          let ascii : IsAscii part = known.ascii_end-end.ensures.ascii in
+          let rest = decode_single enc (drop end bytes) in
+          let step : left ≡ (part ++ rest.0, false || rest.1) =
+            ap (decode_single enc) (split_at_end bytes i end fits.0 fits.1) ∙ single-ascii enc part (drop end bytes) ascii in
+          let wrote : known.if-end-i.out ≡ known.loop-i.out ++ encode_all part =
+            way.out-is ∙ way.push_ascii.ensures.value ∙ ap (λ it. known.loop-i.out ++ it) way.index.ensures.value
+            ∙ ap (λ it. known.loop-i.out ++ it) (sym (ascii-encode_all part ascii)) in
+          let next = advance whole left rest known.loop-i.out known.if-end-i.out part known.loop-i.errors
+            known.if-end-i.errors false inv.1 inv.2 step wrote (way.errors-is ∙ grind) in
+          (omega only (fits.1, way.i-is),
+           subst (λ n. encode_all whole.0 ≡ known.if-end-i.out ++ encode_all (decode_single enc (drop n bytes)).0) (sym way.i-is) next.0,
+           subst (λ n. whole.1 ≡ (known.if-end-i.errors || (decode_single enc (drop n bytes)).1)) (sym way.i-is) next.1)
+      | inr way ↦
+          let b = way.element-bytes.value in
+          let after : i + 1 ≡ suc i = omega in
+          let rest = decode_single enc (drop (i + 1) bytes) in
+          let step : left ≡ ((single_char enc b).0 ++ rest.0, (single_char enc b).1 || rest.1) =
+            ap (decode_single enc) (drop_at bytes i way.element-bytes.is ∙ ap (λ n. b ∷ drop n bytes) (sym after)) in
+          let next = advance whole left rest known.loop-i.out known.if-end-i.out (single_char enc b).0 known.loop-i.errors
+            known.if-end-i.errors (single_char enc b).1 inv.1 inv.2 step
+            (way.out-is ∙ way.single_char-error.ensures.out)
+            (way.errors-is ∙ way.errors.is ∙ ap (λ it. known.loop-i.errors || it) way.single_char-error.ensures.error) in
+          (omega only (way.i-is, way.i.is, known.loop-i-test.is, known.len-2.ensures.value),
+           subst (λ n. encode_all whole.0 ≡ known.if-end-i.out ++ encode_all (decode_single enc (drop n bytes)).0) (sym (way.i-is ∙ way.i.is)) next.0,
+           subst (λ n. whole.1 ≡ (known.if-end-i.errors || (decode_single enc (drop n bytes)).1)) (sym (way.i-is ∙ way.i.is)) next.1)
+    ]
+
+pub decode_user_defined-loop-i-preserved {𝓁} : decode_user_defined-loop-i-preserved-goal {𝓁}
+decode_user_defined-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let bytes = known.args.bytes.now in
+    let i = known.loop-i.i in
+    let whole = decode_user_defined bytes in
+    let left = decode_user_defined (drop i bytes) in
+    elim known.if-end-i.branch [
+      | inl way ↦
+          let end = known.ascii_end-end.result in
+          let fits = known.ascii_end-end.ensures.fits in
+          let part = drop i (take end bytes) in
+          let ascii : IsAscii part = known.ascii_end-end.ensures.ascii in
+          let rest = decode_user_defined (drop end bytes) in
+          let step : left ≡ (part ++ rest.0, false || rest.1) =
+            ap decode_user_defined (split_at_end bytes i end fits.0 fits.1) ∙ user_defined-ascii part (drop end bytes) ascii in
+          let wrote : known.if-end-i.out ≡ known.loop-i.out ++ encode_all part =
+            way.out-is ∙ way.push_ascii.ensures.value ∙ ap (λ it. known.loop-i.out ++ it) way.index.ensures.value
+            ∙ ap (λ it. known.loop-i.out ++ it) (sym (ascii-encode_all part ascii)) in
+          let next = advance whole left rest known.loop-i.out known.if-end-i.out part false false false inv.1 (grind (user_defined-errors bytes, user_defined-errors (drop i bytes))) step wrote refl in
+          (omega only (fits.1, way.i-is),
+           subst (λ n. encode_all whole.0 ≡ known.if-end-i.out ++ encode_all (decode_user_defined (drop n bytes)).0) (sym way.i-is) next.0)
+      | inr way ↦
+          let b = way.element-bytes.value in
+          let after : i + 1 ≡ suc i = omega in
+          let rest = decode_user_defined (drop (i + 1) bytes) in
+          let step : left ≡ ((user_char b).0 ++ rest.0, false || rest.1) =
+            ap decode_user_defined (drop_at bytes i way.element-bytes.is ∙ ap (λ n. b ∷ drop n bytes) (sym after)) in
+          let next = advance whole left rest known.loop-i.out known.if-end-i.out (user_char b).0 false false false
+            inv.1 (grind (user_defined-errors bytes, user_defined-errors (drop i bytes))) step (way.out-is ∙ way.user_char.ensures.value) refl in
+          (omega only (way.i-is, way.i.is, known.loop-i-test.is, known.len-2.ensures.value),
+           subst (λ n. encode_all whole.0 ≡ known.if-end-i.out ++ encode_all (decode_user_defined (drop n bytes)).0) (sym (way.i-is ∙ way.i.is)) next.0)
+    ]
+
+-- ---- UTF-8
+
+pub push_valid-returns-clause-valid {𝓁} : push_valid-returns-clause-valid-goal {𝓁}
+push_valid-returns-clause-valid known =
+    let bytes = known.args.bytes.now in
+    elim known.match-from_utf8.branch [
+      | inl way ↦
+          let got = subst (λ r. elim r [ | Ok text ↦ IsUtf8 known.args.bytes.now × (text.now ≡ known.args.bytes.now) | Err _ ↦ ¬ (IsUtf8 known.args.bytes.now) ]) way.in-Ok.is known.from_utf8.ensures.value in
+          let whole : take known.match-from_utf8.value bytes ≡ bytes =
+            ap (λ n. take n bytes) (way.value-is ∙ way.len.ensures.value) ∙ take_of_length-le bytes omega in
+          subst IsUtf8 (sym whole) got.0
+      | inr way ↦
+          elim way.match-from_utf8-in-Err.branch [
+            | inl inner ↦
+                let got = subst (λ r. elim r [ | Ok text ↦ IsUtf8 way.split_at.result.0.now × (text.now ≡ way.split_at.result.0.now) | Err _ ↦ ¬ (IsUtf8 way.split_at.result.0.now) ]) inner.in-Ok-from_utf8.is way.from_utf8-in-Err.ensures.value in
+                let front : take known.match-from_utf8.value bytes ≡ way.split_at.result.0.now =
+                  ap (λ n. take n bytes) (way.value-is ∙ inner.value-is) ∙ sym way.split_at.ensures.front in
+                subst IsUtf8 (sym front) got.0
+            | inr inner ↦
+                let none : take known.match-from_utf8.value bytes ≡ [] =
+                  ap (λ n. take n bytes) (way.value-is ∙ inner.value-is) in
+                subst IsUtf8 (sym none) utf8_empty
+          ]
+    ]
+
+pub push_valid-returns-clause-out {𝓁} : push_valid-returns-clause-out-goal {𝓁}
+push_valid-returns-clause-out known =
+    let bytes = known.args.bytes.now in
+    let out = known.args.out.old in
+    elim known.match-from_utf8.branch [
+      | inl way ↦
+          let got = subst (λ r. elim r [ | Ok text ↦ IsUtf8 known.args.bytes.now × (text.now ≡ known.args.bytes.now) | Err _ ↦ ¬ (IsUtf8 known.args.bytes.now) ]) way.in-Ok.is known.from_utf8.ensures.value in
+          let whole : take known.match-from_utf8.value bytes ≡ bytes =
+            ap (λ n. take n bytes) (way.value-is ∙ way.len.ensures.value) ∙ take_of_length-le bytes omega in
+          way.push_str.ensures.value ∙ ap (λ it. out ++ it) (got.1 ∙ sym whole)
+      | inr way ↦
+          elim way.match-from_utf8-in-Err.branch [
+            | inl inner ↦
+                let got = subst (λ r. elim r [ | Ok text ↦ IsUtf8 way.split_at.result.0.now × (text.now ≡ way.split_at.result.0.now) | Err _ ↦ ¬ (IsUtf8 way.split_at.result.0.now) ]) inner.in-Ok-from_utf8.is way.from_utf8-in-Err.ensures.value in
+                let front : take known.match-from_utf8.value bytes ≡ way.split_at.result.0.now =
+                  ap (λ n. take n bytes) (way.value-is ∙ inner.value-is) ∙ sym way.split_at.ensures.front in
+                inner.push_str-in-Ok.ensures.value ∙ ap (λ it. out ++ it) (got.1 ∙ sym front)
+            | inr inner ↦
+                let none : take known.match-from_utf8.value bytes ≡ [] =
+                  ap (λ n. take n bytes) (way.value-is ∙ inner.value-is) in
+                inner.end-out ∙ sym (append-nil out) ∙ ap (λ it. out ++ it) (sym none)
+          ]
+    ]
+
+pub decode_utf8-loop-i-preserved {𝓁} : decode_utf8-loop-i-preserved-goal {𝓁}
+decode_utf8-loop-i-preserved known =
+    let bytes = known.args.bytes.now in
+    let h0 : Inv8 bytes known.loop-i.out known.loop-i.errors known.loop-i.state known.loop-i.i = known.loop-i.invariant in
+    let h1 : Inv8 bytes known.if-state-eq0.out known.loop-i.errors known.loop-i.state known.if-state-eq0.i =
+      elim known.if-state-eq0.branch [
+        | inl way ↦
+            let rest = way.split_at.ensures.rest in
+            let v = way.push_valid.result in
+            let fits : v ≤ length (drop known.loop-i.i bytes) = subst (λ it. v ≤ length it) rest way.push_valid.ensures.fits in
+            let valid : IsUtf8 (take v (drop known.loop-i.i bytes)) = subst (λ it. IsUtf8 (take v it)) rest way.push_valid.ensures.valid in
+            let wrote : way.borrow-push_valid.new ≡ known.loop-i.out ++ take v (drop known.loop-i.i bytes) =
+              subst (λ it. way.borrow-push_valid.new ≡ known.loop-i.out ++ take v it) rest way.push_valid.ensures.out in
+            moved8 bytes (fast8 bytes known.loop-i.out way.borrow-push_valid.new known.loop-i.errors known.loop-i.state
+                known.loop-i.i v h0 way.if-state-eq0.is fits valid wrote)
+              way.out-is refl refl (way.i-is ∙ way.i.is)
+        | inr way ↦ moved8 bytes h0 way.out-is refl refl way.i-is
+      ] in
+    elim known.if-i-len.branch [
+      | inl way ↦
+          let st = way.utf8_step-next in
+          moved8 bytes (step8 bytes known.if-state-eq0.out way.borrow-utf8_step.new known.loop-i.errors st.result.1
+              known.loop-i.state st.result.0 known.if-state-eq0.i way.element-bytes.value h1
+              (omega only (way.if-i-len.is, known.len-3.ensures.value)) way.element-bytes.is st.ensures.valid
+              st.ensures.state st.ensures.error st.ensures.out)
+            way.out-is (way.errors-is ∙ way.errors.is) way.state-is (way.i-is ∙ way.i.is)
+      | inr way ↦ moved8 bytes h1 way.out-is way.errors-is way.state-is way.i-is
+    ]
+
+pub decode_utf8-returns-clause-text {𝓁} : decode_utf8-returns-clause-text-goal {𝓁}
+decode_utf8-returns-clause-text known =
+    let bytes = known.args.bytes.now in
+    let h : Inv8 bytes known.loop-i.out known.loop-i.errors known.loop-i.state known.loop-i.i = known.loop-i.invariant in
+    let none : drop known.loop-i.i bytes ≡ [] =
+      drop_all bytes known.loop-i.i (omega only (known.loop-i-test.is, known.len-2.ensures.value)) in
+    let text : encode_all (utf8_from fresh bytes).0 ≡ known.loop-i.out ++ encode_all (utf8_from known.loop-i.state []).0 =
+      h.2 ∙ ap (λ it. known.loop-i.out ++ encode_all (utf8_from known.loop-i.state it).0) none in
+    elim known.if-state-ne0.branch [
+      | inl way ↦
+          way.out-is ∙ way.push.ensures.value ∙ sym (text ∙ grind (way.if-state-ne0.is, encode_all-one FFFD))
+      | inr way ↦ way.out-is ∙ sym (text ∙ grind (way.if-state-ne0.is, append-nil known.loop-i.out))
+    ]
+
+-- ---- Encoding runs of ASCII
+
+pub encode_single-loop-rest-init {𝓁} : encode_single-loop-rest-init-goal {𝓁}
+encode_single-loop-rest-init known =
+    let good : IsUtf8 known.args.text.now = known.as_bytes-whole.ensures.is_utf8 in
+    let same : characters_of known.args.text.now ≡ good.0 = ap characters_of good.2 ∙ characters_back good.0 good.1 in
+    let empty : known.with_capacity-out.result ≡ [] = known.with_capacity-out.ensures.value in
+    (good.0, good.1, good.2,
+     ap (λ it. (encode_with (encode_single_char known.args.encoding) it).0) same ∙ ap (λ it. it ++ (encode_with (encode_single_char known.args.encoding) good.0).0) (sym empty),
+     ap (λ it. (encode_with (encode_single_char known.args.encoding) it).1) same)
+
+pub encode_single-loop-rest-preserved {𝓁} : encode_single-loop-rest-preserved-goal {𝓁}
+encode_single-loop-rest-preserved known =
+    let inv = known.loop-rest.invariant in
+    let left = inv.0 in
+    let whole = encode_with (encode_single_char known.args.encoding) (characters_of known.args.text.now) in
+    let bytes_are : known.as_bytes-bytes.result.now ≡ encode_all left = known.as_bytes-bytes.ensures.same ∙ inv.2 in
+    elim known.if-end-gt0.branch [
+      | inl way ↦
+          let end = known.ascii_end-end.result in
+          let fits : end ≤ length (encode_all left) =
+            subst (λ it. end ≤ length it) bytes_are known.ascii_end-end.ensures.fits.1 in
+          let ascii : IsAscii (take end (encode_all left)) =
+            subst (λ it. IsAscii (take end it)) bytes_are known.ascii_end-end.ensures.ascii in
+          let fr = ascii-front left end inv.1 fits ascii in
+          let rest = encode_with (encode_single_char known.args.encoding) fr.1 in
+          let step : encode_with (encode_single_char known.args.encoding) left ≡ (fr.0 ++ rest.0, false || rest.1) =
+            ap (encode_with (encode_single_char known.args.encoding)) fr.2 ∙ single-encode-ascii known.args.encoding fr.0 fr.1 fr.3 in
+          let wrote : known.if-end-gt0.out ≡ known.loop-rest.out ++ fr.0 =
+            way.out-is ∙ way.extend_from_copies.ensures.value
+            ∙ ap (λ it. known.loop-rest.out ++ it) (way.split_at.ensures.front ∙ ap (take end) bytes_are ∙ fr.4) in
+          let next = encode_advance whole (encode_with (encode_single_char known.args.encoding) left) rest known.loop-rest.out known.if-end-gt0.out fr.0
+            known.loop-rest.errors known.if-end-gt0.errors false inv.3 inv.4 step wrote (way.errors-is ∙ grind) in
+          let rest_is : known.if-end-gt0.rest.now ≡ encode_all fr.1 =
+            ap (λ r. r.now) way.rest-is ∙ way.split_at-rest.ensures.rest ∙ ap (drop end) inv.2 ∙ fr.5 in
+          (fr.1, fr.6, rest_is, next.0, next.1)
+      | inr way ↦
+          elim way.match-next.branch [
+            | inl got ↦
+                let c = got.in-Some.field-0 in
+                let new = way.borrow-next.new in
+                let first : IsFirst way.chars-chars.result c new =
+                  subst (λ it. Takes IsFirst way.chars-chars.result it new) got.in-Some.is way.next.ensures.value.lower in
+                let took = took_first left c new inv.1
+                  (subst (λ it. IsFirst it c new) (way.chars-chars.ensures.same ∙ inv.2) first) in
+                let rest = encode_with (encode_single_char known.args.encoding) took.0 in
+                let next = encode_advance whole (encode_with (encode_single_char known.args.encoding) left) rest known.loop-rest.out known.if-end-gt0.out
+                  (encode_single_char known.args.encoding c).0 known.loop-rest.errors known.if-end-gt0.errors (encode_single_char known.args.encoding c).1 inv.3 inv.4
+                  (ap (encode_with (encode_single_char known.args.encoding)) took.3)
+                  (way.out-is ∙ got.out-is ∙ got.single_byte-error.ensures.out)
+                  (way.errors-is ∙ got.errors-is ∙ got.errors.is ∙ ap (λ it. known.loop-rest.errors || it) got.single_byte-error.ensures.error) in
+                let rest_is : known.if-end-gt0.rest.now ≡ encode_all took.0 =
+                  ap (λ r. r.now) (way.rest-is ∙ got.rest-is) ∙ got.as_str-rest.ensures.value ∙ took.2 in
+                (took.0, took.1, rest_is, next.0, next.1)
+            | inr none_left ↦
+                let took =
+                  subst (λ it. Takes IsFirst way.chars-chars.result it way.borrow-next.new) none_left.in-None.is way.next.ensures.value.lower in
+                let empty : known.loop-rest.rest.now ≡ [] = sym way.chars-chars.ensures.same ∙ took.2 in
+                absurd (omega only (known.loop-rest-test.is, known.len-2.ensures.value, ap length empty))
+          ]
+    ]
+
+pub encode_single-loop-rest-smaller {𝓁} : encode_single-loop-rest-smaller-goal {𝓁}
+encode_single-loop-rest-smaller known =
+    let inv = known.loop-rest.invariant in
+    elim known.if-end-gt0.branch [
+      | inl way ↦
+          let rest_is : known.if-end-gt0.rest.now ≡ drop known.ascii_end-end.result known.loop-rest.rest.now =
+            ap (λ r. r.now) way.rest-is ∙ way.split_at-rest.ensures.rest in
+          let fits : known.ascii_end-end.result ≤ length known.loop-rest.rest.now =
+            subst (λ it. known.ascii_end-end.result ≤ length it) known.as_bytes-bytes.ensures.same known.ascii_end-end.ensures.fits.1 in
+          omega only (ap length rest_is, length-drop known.ascii_end-end.result known.loop-rest.rest.now, way.if-end-gt0.is, fits)
+      | inr way ↦
+          elim way.match-next.branch [
+            | inl got ↦
+                let c = got.in-Some.field-0 in
+                let new = way.borrow-next.new in
+                let first : IsFirst way.chars-chars.result c new =
+                  subst (λ it. Takes IsFirst way.chars-chars.result it new) got.in-Some.is way.next.ensures.value.lower in
+                let whole : known.loop-rest.rest.now ≡ encode c ++ new = sym way.chars-chars.ensures.same ∙ first.1 in
+                let rest_is : known.if-end-gt0.rest.now ≡ new =
+                  ap (λ r. r.now) (way.rest-is ∙ got.rest-is) ∙ got.as_str-rest.ensures.value in
+                omega only (ap length whole, ap length rest_is, length-append (encode c) new, encode_length c)
+            | inr none_left ↦
+                let took = subst (λ it. Takes IsFirst way.chars-chars.result it way.borrow-next.new) none_left.in-None.is way.next.ensures.value.lower in
+                let empty : known.loop-rest.rest.now ≡ [] = sym way.chars-chars.ensures.same ∙ took.2 in
+                absurd (omega only (known.loop-rest-test.is, known.len-2.ensures.value, ap length empty))
+          ]
+    ]
+
+pub encode_single-split_at-rest-allowed {𝓁} : encode_single-split_at-rest-allowed-goal {𝓁}
+encode_single-split_at-rest-allowed known outside =
+    let text = known.loop-rest.rest.now in
+    let utf8 = known.as_bytes-bytes.ensures.is_utf8 in
+    let end = known.ascii_end-end.result in
+    let fits : end ≤ length text = subst (λ it. end ≤ length it) known.as_bytes-bytes.ensures.same known.ascii_end-end.ensures.fits.1 in
+    let ascii : IsAscii (take end text) =
+      subst (λ it. IsAscii (take end it)) known.as_bytes-bytes.ensures.same known.ascii_end-end.ensures.ascii in
+    absurd (outside (after_prefix text end fits (test_in utf8) (test_in (utf8_of_ascii (take end text) ascii))))
+
+pub encode_single-returns-clause-bytes {𝓁} : encode_single-returns-clause-bytes-goal {𝓁}
+encode_single-returns-clause-bytes known =
+    let inv = known.loop-rest.invariant in
+    let empty : encode_all inv.0 ≡ [] = sym inv.2 ∙ empty-of known.loop-rest.rest.now (omega only (known.loop-rest-test.is, known.len-2.ensures.value)) in
+    let none : inv.0 ≡ [] = scalars-none inv.0 empty in
+    sym (inv.3 ∙ ap (λ it. known.loop-rest.out ++ (encode_with (encode_single_char known.args.encoding) it).0) none ∙ append-nil known.loop-rest.out)
+
+pub encode_user_defined-loop-rest-init {𝓁} : encode_user_defined-loop-rest-init-goal {𝓁}
+encode_user_defined-loop-rest-init known =
+    let good : IsUtf8 known.args.text.now = known.as_bytes-whole.ensures.is_utf8 in
+    let same : characters_of known.args.text.now ≡ good.0 = ap characters_of good.2 ∙ characters_back good.0 good.1 in
+    let empty : known.with_capacity-out.result ≡ [] = known.with_capacity-out.ensures.value in
+    (good.0, good.1, good.2,
+     ap (λ it. (encode_with encode_user_defined_char it).0) same ∙ ap (λ it. it ++ (encode_with encode_user_defined_char good.0).0) (sym empty),
+     ap (λ it. (encode_with encode_user_defined_char it).1) same)
+
+pub encode_user_defined-loop-rest-preserved {𝓁} : encode_user_defined-loop-rest-preserved-goal {𝓁}
+encode_user_defined-loop-rest-preserved known =
+    let inv = known.loop-rest.invariant in
+    let left = inv.0 in
+    let whole = encode_with encode_user_defined_char (characters_of known.args.text.now) in
+    let bytes_are : known.as_bytes-bytes.result.now ≡ encode_all left = known.as_bytes-bytes.ensures.same ∙ inv.2 in
+    elim known.if-end-gt0.branch [
+      | inl way ↦
+          let end = known.ascii_end-end.result in
+          let fits : end ≤ length (encode_all left) =
+            subst (λ it. end ≤ length it) bytes_are known.ascii_end-end.ensures.fits.1 in
+          let ascii : IsAscii (take end (encode_all left)) =
+            subst (λ it. IsAscii (take end it)) bytes_are known.ascii_end-end.ensures.ascii in
+          let fr = ascii-front left end inv.1 fits ascii in
+          let rest = encode_with encode_user_defined_char fr.1 in
+          let step : encode_with encode_user_defined_char left ≡ (fr.0 ++ rest.0, false || rest.1) =
+            ap (encode_with encode_user_defined_char) fr.2 ∙ user-encode-ascii fr.0 fr.1 fr.3 in
+          let wrote : known.if-end-gt0.out ≡ known.loop-rest.out ++ fr.0 =
+            way.out-is ∙ way.extend_from_copies.ensures.value
+            ∙ ap (λ it. known.loop-rest.out ++ it) (way.split_at.ensures.front ∙ ap (take end) bytes_are ∙ fr.4) in
+          let next = encode_advance whole (encode_with encode_user_defined_char left) rest known.loop-rest.out known.if-end-gt0.out fr.0
+            known.loop-rest.errors known.if-end-gt0.errors false inv.3 inv.4 step wrote (way.errors-is ∙ grind) in
+          let rest_is : known.if-end-gt0.rest.now ≡ encode_all fr.1 =
+            ap (λ r. r.now) way.rest-is ∙ way.split_at-rest.ensures.rest ∙ ap (drop end) inv.2 ∙ fr.5 in
+          (fr.1, fr.6, rest_is, next.0, next.1)
+      | inr way ↦
+          elim way.match-next.branch [
+            | inl got ↦
+                let c = got.in-Some.field-0 in
+                let new = way.borrow-next.new in
+                let first : IsFirst way.chars-chars.result c new =
+                  subst (λ it. Takes IsFirst way.chars-chars.result it new) got.in-Some.is way.next.ensures.value.lower in
+                let took = took_first left c new inv.1
+                  (subst (λ it. IsFirst it c new) (way.chars-chars.ensures.same ∙ inv.2) first) in
+                let rest = encode_with encode_user_defined_char took.0 in
+                let next = encode_advance whole (encode_with encode_user_defined_char left) rest known.loop-rest.out known.if-end-gt0.out
+                  (encode_user_defined_char c).0 known.loop-rest.errors known.if-end-gt0.errors (encode_user_defined_char c).1 inv.3 inv.4
+                  (ap (encode_with encode_user_defined_char) took.3)
+                  (way.out-is ∙ got.out-is ∙ got.user_byte-error.ensures.out)
+                  (way.errors-is ∙ got.errors-is ∙ got.errors.is ∙ ap (λ it. known.loop-rest.errors || it) got.user_byte-error.ensures.error) in
+                let rest_is : known.if-end-gt0.rest.now ≡ encode_all took.0 =
+                  ap (λ r. r.now) (way.rest-is ∙ got.rest-is) ∙ got.as_str-rest.ensures.value ∙ took.2 in
+                (took.0, took.1, rest_is, next.0, next.1)
+            | inr none_left ↦
+                let took =
+                  subst (λ it. Takes IsFirst way.chars-chars.result it way.borrow-next.new) none_left.in-None.is way.next.ensures.value.lower in
+                let empty : known.loop-rest.rest.now ≡ [] = sym way.chars-chars.ensures.same ∙ took.2 in
+                absurd (omega only (known.loop-rest-test.is, known.len-2.ensures.value, ap length empty))
+          ]
+    ]
+
+pub encode_user_defined-loop-rest-smaller {𝓁} : encode_user_defined-loop-rest-smaller-goal {𝓁}
+encode_user_defined-loop-rest-smaller known =
+    let inv = known.loop-rest.invariant in
+    elim known.if-end-gt0.branch [
+      | inl way ↦
+          let rest_is : known.if-end-gt0.rest.now ≡ drop known.ascii_end-end.result known.loop-rest.rest.now =
+            ap (λ r. r.now) way.rest-is ∙ way.split_at-rest.ensures.rest in
+          let fits : known.ascii_end-end.result ≤ length known.loop-rest.rest.now =
+            subst (λ it. known.ascii_end-end.result ≤ length it) known.as_bytes-bytes.ensures.same known.ascii_end-end.ensures.fits.1 in
+          omega only (ap length rest_is, length-drop known.ascii_end-end.result known.loop-rest.rest.now, way.if-end-gt0.is, fits)
+      | inr way ↦
+          elim way.match-next.branch [
+            | inl got ↦
+                let c = got.in-Some.field-0 in
+                let new = way.borrow-next.new in
+                let first : IsFirst way.chars-chars.result c new =
+                  subst (λ it. Takes IsFirst way.chars-chars.result it new) got.in-Some.is way.next.ensures.value.lower in
+                let whole : known.loop-rest.rest.now ≡ encode c ++ new = sym way.chars-chars.ensures.same ∙ first.1 in
+                let rest_is : known.if-end-gt0.rest.now ≡ new =
+                  ap (λ r. r.now) (way.rest-is ∙ got.rest-is) ∙ got.as_str-rest.ensures.value in
+                omega only (ap length whole, ap length rest_is, length-append (encode c) new, encode_length c)
+            | inr none_left ↦
+                let took = subst (λ it. Takes IsFirst way.chars-chars.result it way.borrow-next.new) none_left.in-None.is way.next.ensures.value.lower in
+                let empty : known.loop-rest.rest.now ≡ [] = sym way.chars-chars.ensures.same ∙ took.2 in
+                absurd (omega only (known.loop-rest-test.is, known.len-2.ensures.value, ap length empty))
+          ]
+    ]
+
+pub encode_user_defined-split_at-rest-allowed {𝓁} : encode_user_defined-split_at-rest-allowed-goal {𝓁}
+encode_user_defined-split_at-rest-allowed known outside =
+    let text = known.loop-rest.rest.now in
+    let utf8 = known.as_bytes-bytes.ensures.is_utf8 in
+    let end = known.ascii_end-end.result in
+    let fits : end ≤ length text = subst (λ it. end ≤ length it) known.as_bytes-bytes.ensures.same known.ascii_end-end.ensures.fits.1 in
+    let ascii : IsAscii (take end text) =
+      subst (λ it. IsAscii (take end it)) known.as_bytes-bytes.ensures.same known.ascii_end-end.ensures.ascii in
+    absurd (outside (after_prefix text end fits (test_in utf8) (test_in (utf8_of_ascii (take end text) ascii))))
+
+pub encode_user_defined-returns-clause-bytes {𝓁} : encode_user_defined-returns-clause-bytes-goal {𝓁}
+encode_user_defined-returns-clause-bytes known =
+    let inv = known.loop-rest.invariant in
+    let empty : encode_all inv.0 ≡ [] = sym inv.2 ∙ empty-of known.loop-rest.rest.now (omega only (known.loop-rest-test.is, known.len-2.ensures.value)) in
+    let none : inv.0 ≡ [] = scalars-none inv.0 empty in
+    sym (inv.3 ∙ ap (λ it. known.loop-rest.out ++ (encode_with encode_user_defined_char it).0) none ∙ append-nil known.loop-rest.out)
