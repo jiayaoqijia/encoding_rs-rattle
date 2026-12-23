@@ -4,12 +4,12 @@
     "name": "jiayaoqijia",
     "url": "https://github.com/jiayaoqijia"
   },
-  "description": "Use encoding_rs-rattle, the text encodings of the web for Rattle, with proofs: decode and encode UTF-8, UTF-16 and the single-byte encodings, and find the encoding of a label, as the WHATWG Encoding Standard and the Rust crate encoding_rs 0.8.44 do. The East Asian encodings are missing.",
+  "description": "Use encoding_rs-rattle, the text encodings of the web for Rattle, with proofs: decode and encode all 40 encodings of the WHATWG Encoding Standard, East Asian ones included, and find the encoding of a label, as the Rust crate encoding_rs 0.8.44 does.",
   "plugins": [
     {
       "name": "encoding_rs-rattle",
       "source": "./",
-      "description": "Use encoding_rs-rattle, the text encodings of the web for Rattle, with proofs: decode and encode UTF-8, UTF-16 and the single-byte encodings, and find the encoding of a label, as the WHATWG Encoding Standard and the Rust crate encoding_rs 0.8.44 do. The East Asian encodings are missing."
+      "description": "Use encoding_rs-rattle, the text encodings of the web for Rattle, with proofs: decode and encode all 40 encodings of the WHATWG Encoding Standard, East Asian ones included, and find the encoding of a label, as the Rust crate encoding_rs 0.8.44 does."
     }
   ]
 }
