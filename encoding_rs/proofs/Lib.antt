@@ -14,6 +14,8 @@ pub mod Fast
 pub mod East
 pub mod Reverse
 pub mod Pointers
+pub mod Pieces
+pub mod Stream
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.encoding_rs.crate.proofs.Lemmas use encode_all-append, encode_all-cons, encode_all-one, user_defined-errors

@@ -54,6 +54,9 @@ let (text, errors) = encoding_rs::UTF_8.decode_with_bom_removal(bytes);
 - `decode` lets a byte order mark override the encoding; `decode_with_bom_removal` removes only this encoding's mark;
   `decode_without_bom_handling` keeps it as U+FEFF.
 - Bad bytes become U+FFFD and set the flag. There are no functions without replacement.
+- For input in pieces, use `new_decoder_without_bom_handling()` and `decode_to_string(piece, &mut out, last)`, or
+  `new_encoder()` and `encode_from_utf8_to_vec(piece, &mut out, last)`. Each call reads all of its piece and returns
+  `InputEmpty`; pass `last = true` with the final piece, which may be empty. The pieces give what the whole gives.
 - `encode` writes UTF-8 for UTF-16LE, UTF-16BE and replacement (see `output_encoding`), and `&#N;` for a character
   that the encoding doesn't have.
 - Encoding into an East Asian encoding looks the character up in reverse tables of two levels, which the proofs build

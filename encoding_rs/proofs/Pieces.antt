@@ -1,0 +1,330 @@
+-- Copyright 2026 The encoding_rs-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Decoding in pieces is decoding the whole: the steps of two pieces are those of the two together, and a decoder that
+-- has read nothing gives, for the whole input as its last piece, what `decode_without_bom` gives.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use None, Option, Some
+from Rattle.encoding_rs.specs use
+    Pending, start, step, steps, stop, piece, then, Writing, char_step, char_steps, char_stop, encode_piece, encode, encode_with,
+    encode_iso, iso_char, encode_user_defined_char, encode_single_char, east_char, output_encoding, utf8_from, utf8_step, decode_utf8, utf16_from, utf16_next, unit_of,
+    decode_utf16, decode_replacement, decode_user_defined, user_char, decode_single, single_char, east_from, east_step,
+    east_end, decode_east, decode_without_bom, fresh, start4, FFFD
+from Rattle.encoding_rs.specs.Data use encodings, singles_end
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- The steps of two pieces, one after the other.
+abbrev pub joined : (List ℕ × Bool × Pending) → (Pending → List ℕ × Bool × Pending) → List ℕ × Bool × Pending
+joined a later = let b = later a.2 in (a.0 ++ b.0, a.1 || b.1, b.2)
+
+pub in_pieces : (p : Pending) (xs ys : List ℕ) → steps p (xs ++ ys) ≡ joined (steps p xs) (λ q. steps q ys)
+in_pieces p [] ys = refl
+in_pieces p (x ∷ xs) ys = grind (in_pieces (step p x).2 xs ys, append_assoc)
+
+-- All of the input, to its end.
+abbrev pub run : (p : Pending) (bytes : List ℕ) → List ℕ × Bool
+run p bytes = piece p bytes true
+
+run_nil : (p : Pending) → run p [] ≡ stop p
+run_nil p = grind (append-nil (stop p).0)
+
+run_cons : (p : Pending) (b : ℕ) (rest : List ℕ) → run p (b ∷ rest) ≡ then ((step p b).0, (step p b).1) (run (step p b).2 rest)
+run_cons p b rest = grind (append_assoc)
+
+step_utf8 : (p : Pending) (b : ℕ) → p.encoding ≡ 0
+    → step p b ≡ ((utf8_step p.utf8 b).0, (utf8_step p.utf8 b).1, record p { utf8 = (utf8_step p.utf8 b).2 })
+step_utf8 p b e = rw e refl
+
+stop_utf8 : (p : Pending) → p.encoding ≡ 0 → stop p ≡ utf8_from p.utf8 []
+stop_utf8 p e = rw e refl
+
+run_utf8 : (p : Pending) (bytes : List ℕ) → p.encoding ≡ 0 → run p bytes ≡ utf8_from p.utf8 bytes
+run_utf8 p [] e = run_nil p ∙ stop_utf8 p e
+run_utf8 p (b ∷ rest) e =
+    run_cons p b rest ∙ rw (step_utf8 p b e) (ap (λ r. then ((utf8_step p.utf8 b).0, (utf8_step p.utf8 b).1) r)
+      (run_utf8 (record p { utf8 = (utf8_step p.utf8 b).2 }) rest e))
+
+-- UTF-16 keeps the first byte of a unit, and decodes the unit at the second.
+abbrev Wide : Pending → Type 0
+Wide p = (p.encoding ≡ 1) ⊎ (p.encoding ≡ 2)
+
+step_first : (p : Pending) (b : ℕ) → Wide p → p.odd ≡ false → step p b ≡ ([], false, record p { odd = true; first = b })
+step_first p b e even = elim e [ | inl one ↦ rw (one, even) refl | inr two ↦ rw (two, even) refl ]
+
+step_second : (p : Pending) (b : ℕ) → Wide p → p.odd ≡ true
+    → step p b ≡ ((utf16_next p.lead (unit_of (eqb p.encoding 2) p.first b)).0, (utf16_next p.lead (unit_of (eqb p.encoding 2) p.first b)).1,
+        record p { odd = false; lead = (utf16_next p.lead (unit_of (eqb p.encoding 2) p.first b)).2 })
+step_second p b e odd = elim e [ | inl one ↦ rw (one, odd) refl | inr two ↦ rw (two, odd) refl ]
+
+stop_even : (p : Pending) → Wide p → p.odd ≡ false → stop p ≡ utf16_from (eqb p.encoding 2) p.lead []
+stop_even p e even = elim e [ | inl one ↦ rw (one, even) (ends p.lead) | inr two ↦ rw (two, even) (ends p.lead) ]
+  where
+    ends : (l : Option ℕ) → elim l [ None ↦ ([], false) | Some _ ↦ ([ FFFD ], true) ] ≡ utf16_from (eqb p.encoding 2) l []
+    ends None = refl
+    ends (Some _) = refl
+
+stop_odd : (p : Pending) → Wide p → p.odd ≡ true → stop p ≡ ([ FFFD ], true)
+stop_odd p e odd = elim e [ | inl one ↦ rw (one, odd) refl | inr two ↦ rw (two, odd) refl ]
+
+run_utf16 : (p : Pending) (bytes : List ℕ) → Wide p → p.odd ≡ false → run p bytes ≡ utf16_from (eqb p.encoding 2) p.lead bytes
+run_utf16 p [] e even = run_nil p ∙ stop_even p e even
+run_utf16 p (b ∷ []) e even =
+    run_cons p b [] ∙ rw (step_first p b e even) (run_nil (record p { odd = true; first = b }) ∙ stop_odd (record p { odd = true; first = b }) e refl)
+run_utf16 p (b ∷ c ∷ rest) e even =
+    let q = record p { odd = true; first = b } in
+    let it = utf16_next p.lead (unit_of (eqb p.encoding 2) b c) in
+    run_cons p b (c ∷ rest) ∙ rw (step_first p b e even) (
+      run_cons q c rest ∙ rw (step_second q c e refl) (ap (λ r. then (it.0, it.1) r)
+        (run_utf16 (record q { odd = false; lead = it.2 }) rest e refl)))
+
+pub ne : (a k : ℕ) → ¬ (a ≡ k) → eqb a k ≡ false
+ne a k h = grind (h)
+
+pub below : (a k : ℕ) → a < k → ltb a k ≡ true
+below a k h = grind (h)
+
+pub above : (a k : ℕ) → k ≤ a → ltb a k ≡ false
+above a k h = grind (h)
+
+-- replacement gives one U+FFFD for any bytes, at the first.
+step_seen : (p : Pending) (b : ℕ) → p.encoding ≡ 3 → p.seen ≡ true → step p b ≡ ([], false, p)
+step_seen p b e seen = rw (e, seen) refl
+
+step_unseen : (p : Pending) (b : ℕ) → p.encoding ≡ 3 → p.seen ≡ false → step p b ≡ ([ FFFD ], true, record p { seen = true })
+step_unseen p b e unseen = rw (e, unseen) refl
+
+step_user : (p : Pending) (b : ℕ) → p.encoding ≡ 4 → step p b ≡ ((user_char b).0, (user_char b).1, p)
+step_user p b e = rw e refl
+
+run_seen : (p : Pending) (bytes : List ℕ) → p.encoding ≡ 3 → p.seen ≡ true → run p bytes ≡ ([], false)
+run_seen p [] e seen = run_nil p ∙ rw e refl
+run_seen p (b ∷ rest) e seen = run_cons p b rest ∙ rw (step_seen p b e seen) (run_seen p rest e seen)
+
+run_replacement : (p : Pending) (bytes : List ℕ) → p.encoding ≡ 3 → p.seen ≡ false → run p bytes ≡ decode_replacement bytes
+run_replacement p [] e _ = run_nil p ∙ rw e refl
+run_replacement p (b ∷ rest) e unseen =
+    run_cons p b rest ∙ rw (step_unseen p b e unseen) (ap (λ r. then ([ FFFD ], true) r) (run_seen (record p { seen = true }) rest e refl))
+
+run_user : (p : Pending) (bytes : List ℕ) → p.encoding ≡ 4 → run p bytes ≡ decode_user_defined bytes
+run_user p [] e = run_nil p ∙ rw e refl
+run_user p (b ∷ rest) e = run_cons p b rest ∙ rw (step_user p b e) (ap (λ r. then ((user_char b).0, (user_char b).1) r) (run_user p rest e))
+
+step_single : (p : Pending) (b : ℕ) → 5 ≤ p.encoding → p.encoding < 33 → step p b ≡ ((single_char p.encoding b).0, (single_char p.encoding b).1, p)
+step_single p b low high =
+    rw (ne p.encoding 0 (λ h. absurd (omega (h, low))), ne p.encoding 1 (λ h. absurd (omega (h, low))),
+        ne p.encoding 2 (λ h. absurd (omega (h, low))), ne p.encoding 3 (λ h. absurd (omega (h, low))),
+        ne p.encoding 4 (λ h. absurd (omega (h, low))), below p.encoding 33 high) refl
+
+stop_single : (p : Pending) → 5 ≤ p.encoding → p.encoding < 33 → stop p ≡ ([], false)
+stop_single p low high =
+    rw (ne p.encoding 0 (λ h. absurd (omega (h, low))), ne p.encoding 1 (λ h. absurd (omega (h, low))),
+        ne p.encoding 2 (λ h. absurd (omega (h, low))), ne p.encoding 3 (λ h. absurd (omega (h, low))),
+        ne p.encoding 4 (λ h. absurd (omega (h, low))), below p.encoding 33 high) refl
+
+run_single : (p : Pending) (bytes : List ℕ) → 5 ≤ p.encoding → p.encoding < 33 → run p bytes ≡ decode_single p.encoding bytes
+run_single p [] low high = run_nil p ∙ stop_single p low high
+run_single p (b ∷ rest) low high =
+    run_cons p b rest ∙ rw (step_single p b low high)
+      (ap (λ r. then ((single_char p.encoding b).0, (single_char p.encoding b).1) r) (run_single p rest low high))
+
+step_east : (p : Pending) (b : ℕ) → 33 ≤ p.encoding → p.encoding < 40
+    → step p b ≡ ((east_step p.encoding p.east b).0, (east_step p.encoding p.east b).1, record p { east = (east_step p.encoding p.east b).2 })
+step_east p b low high =
+    rw (ne p.encoding 0 (λ h. absurd (omega (h, low))), ne p.encoding 1 (λ h. absurd (omega (h, low))),
+        ne p.encoding 2 (λ h. absurd (omega (h, low))), ne p.encoding 3 (λ h. absurd (omega (h, low))),
+        ne p.encoding 4 (λ h. absurd (omega (h, low))), above p.encoding 33 low, below p.encoding 40 high) refl
+
+stop_east : (p : Pending) → 33 ≤ p.encoding → p.encoding < 40 → stop p ≡ east_end p.encoding p.east
+stop_east p low high =
+    rw (ne p.encoding 0 (λ h. absurd (omega (h, low))), ne p.encoding 1 (λ h. absurd (omega (h, low))),
+        ne p.encoding 2 (λ h. absurd (omega (h, low))), ne p.encoding 3 (λ h. absurd (omega (h, low))),
+        ne p.encoding 4 (λ h. absurd (omega (h, low))), above p.encoding 33 low, below p.encoding 40 high) refl
+
+run_east : (p : Pending) (bytes : List ℕ) → 33 ≤ p.encoding → p.encoding < 40 → run p bytes ≡ east_from p.encoding p.east bytes
+run_east p [] low high = run_nil p ∙ stop_east p low high
+run_east p (b ∷ rest) low high =
+    run_cons p b rest ∙ rw (step_east p b low high)
+      (ap (λ r. then ((east_step p.encoding p.east b).0, (east_step p.encoding p.east b).1) r)
+        (run_east (record p { east = (east_step p.encoding p.east b).2 }) rest low high))
+
+step_none : (p : Pending) (b : ℕ) → 40 ≤ p.encoding → step p b ≡ ([], false, p)
+step_none p b low =
+    rw (ne p.encoding 0 (λ h. absurd (omega (h, low))), ne p.encoding 1 (λ h. absurd (omega (h, low))),
+        ne p.encoding 2 (λ h. absurd (omega (h, low))), ne p.encoding 3 (λ h. absurd (omega (h, low))),
+        ne p.encoding 4 (λ h. absurd (omega (h, low))), above p.encoding 33 (omega low), above p.encoding 40 low) refl
+
+stop_none : (p : Pending) → 40 ≤ p.encoding → stop p ≡ ([], false)
+stop_none p low =
+    rw (ne p.encoding 0 (λ h. absurd (omega (h, low))), ne p.encoding 1 (λ h. absurd (omega (h, low))),
+        ne p.encoding 2 (λ h. absurd (omega (h, low))), ne p.encoding 3 (λ h. absurd (omega (h, low))),
+        ne p.encoding 4 (λ h. absurd (omega (h, low))), above p.encoding 33 (omega low), above p.encoding 40 low) refl
+
+run_none : (p : Pending) (bytes : List ℕ) → 40 ≤ p.encoding → run p bytes ≡ ([], false)
+run_none p [] low = run_nil p ∙ stop_none p low
+run_none p (b ∷ rest) low = run_cons p b rest ∙ rw (step_none p b low) (run_none p rest low)
+
+without_single : (e : ℕ) (bytes : List ℕ) → 5 ≤ e → e < 33 → decode_without_bom e bytes ≡ decode_single e bytes
+without_single e bytes low high =
+    rw (ne e 0 (λ h. absurd (omega (h, low))), ne e 1 (λ h. absurd (omega (h, low))), ne e 2 (λ h. absurd (omega (h, low))),
+        ne e 3 (λ h. absurd (omega (h, low))), ne e 4 (λ h. absurd (omega (h, low))), below e 33 high) refl
+
+without_east : (e : ℕ) (bytes : List ℕ) → 33 ≤ e → e < 40 → decode_without_bom e bytes ≡ decode_east e bytes
+without_east e bytes low high =
+    rw (ne e 0 (λ h. absurd (omega (h, low))), ne e 1 (λ h. absurd (omega (h, low))), ne e 2 (λ h. absurd (omega (h, low))),
+        ne e 3 (λ h. absurd (omega (h, low))), ne e 4 (λ h. absurd (omega (h, low))), above e 33 low, below e 40 high) refl
+
+without_none : (e : ℕ) (bytes : List ℕ) → 40 ≤ e → decode_without_bom e bytes ≡ ([], false)
+without_none e bytes low =
+    rw (ne e 0 (λ h. absurd (omega (h, low))), ne e 1 (λ h. absurd (omega (h, low))), ne e 2 (λ h. absurd (omega (h, low))),
+        ne e 3 (λ h. absurd (omega (h, low))), ne e 4 (λ h. absurd (omega (h, low))), above e 33 (omega low), above e 40 low) refl
+
+-- A decoder that has read nothing, given all of the input as its last piece, decodes it as `decode_without_bom`.
+pub whole : (e : ℕ) (bytes : List ℕ) → piece (start e) bytes true ≡ decode_without_bom e bytes
+whole e bytes =
+    let cases : (e ≡ 0) ⊎ (e ≡ 1) ⊎ (e ≡ 2) ⊎ (e ≡ 3) ⊎ (e ≡ 4) ⊎ ((5 ≤ e) × (e < 33)) ⊎ ((33 ≤ e) × (e < 40)) ⊎ (40 ≤ e) = omega in
+    let at = λ (k : ℕ) (same : e ≡ k). ap (λ x. decode_without_bom x bytes) (sym same) in
+    elim cases [
+      | inl e0 ↦ run_utf8 (start e) bytes e0 ∙ at 0 e0
+      | inr c1 ↦ elim c1 [
+        | inl e1 ↦ run_utf16 (start e) bytes (inl e1) refl ∙ ap (λ k. utf16_from (eqb k 2) None bytes) e1 ∙ at 1 e1
+        | inr c2 ↦ elim c2 [
+          | inl e2 ↦ run_utf16 (start e) bytes (inr e2) refl ∙ ap (λ k. utf16_from (eqb k 2) None bytes) e2 ∙ at 2 e2
+          | inr c3 ↦ elim c3 [
+            | inl e3 ↦ run_replacement (start e) bytes e3 refl ∙ at 3 e3
+            | inr c4 ↦ elim c4 [
+              | inl e4 ↦ run_user (start e) bytes e4 ∙ at 4 e4
+              | inr c5 ↦ elim c5 [
+                | inl single ↦ run_single (start e) bytes single.0 single.1 ∙ sym (without_single e bytes single.0 single.1)
+                | inr c6 ↦ elim c6 [
+                  | inl east ↦ run_east (start e) bytes east.0 east.1 ∙ sym (without_east e bytes east.0 east.1)
+                  | inr none ↦ run_none (start e) bytes none ∙ sym (without_none e bytes none)
+                ]
+              ]
+            ]
+          ]
+        ]
+      ]
+    ]
+
+-- ---- Encoding in pieces
+
+-- An encoding with no state between characters takes its steps as `encode_with` does.
+stateless : (e s : ℕ) (f : ℕ → List ℕ × Bool) → ((c : ℕ) → char_step e s c ≡ ((f c).0, (f c).1, s))
+    → (cs : List ℕ) → char_steps e s cs ≡ ((encode_with f cs).0, (encode_with f cs).1, s)
+stateless e s f each [] = refl
+stateless e s f each (c ∷ rest) = rw (each c, stateless e s f each rest) refl
+
+iso_stop : (s : ℕ) → ([] ++ char_stop 37 s, false) ≡ encode_iso s []
+iso_stop s = grind
+
+iso_steps : (s : ℕ) (cs : List ℕ)
+    → ((char_steps 37 s cs).0 ++ char_stop 37 (char_steps 37 s cs).2, (char_steps 37 s cs).1) ≡ encode_iso s cs
+iso_steps s [] = iso_stop s
+iso_steps s (c ∷ rest) =
+    let it = iso_char s c in
+    let later = char_steps 37 it.2 rest in
+    let first : char_step 37 s c ≡ it = refl in
+    rw (first, append_assoc it.0 later.0 (char_stop 37 later.2)) (ap (λ q. (it.0 ++ q.0, it.1 || q.1)) (iso_steps it.2 rest))
+
+-- What one character gives, encoding by encoding.
+pub char_lt4 : (e s c : ℕ) → e < 4 → char_step e s c ≡ ([], false, s)
+char_lt4 e s c lt = rw (below e 4 lt) refl
+
+pub char_user : (e s c : ℕ) → e ≡ 4 → char_step e s c ≡ ((encode_user_defined_char c).0, (encode_user_defined_char c).1, s)
+char_user e s c is = rw is refl
+
+pub char_single : (e s c : ℕ) → 4 ≤ e → ¬ (e ≡ 4) → e < 33 → char_step e s c ≡ ((encode_single_char e c).0, (encode_single_char e c).1, s)
+char_single e s c low other high = rw (above e 4 low, ne e 4 other, below e 33 high) refl
+
+pub char_iso : (e s c : ℕ) → e ≡ 37 → char_step e s c ≡ iso_char s c
+char_iso e s c is = rw is refl
+
+pub char_east : (e s c : ℕ) → 33 ≤ e → ¬ (e ≡ 37) → e < 40 → char_step e s c ≡ ((east_char e c).0, (east_char e c).1, s)
+char_east e s c low other high =
+    rw (above e 4 (omega low), ne e 4 (λ h. absurd (omega (h, low))), above e 33 low, ne e 37 other, below e 40 high) refl
+
+pub char_none : (e s c : ℕ) → 40 ≤ e → char_step e s c ≡ ([], false, s)
+char_none e s c low =
+    rw (above e 4 (omega low), ne e 4 (λ h. absurd (omega (h, low))), above e 33 (omega low), ne e 37 (λ h. absurd (omega (h, low))),
+        above e 40 low) refl
+
+-- What `encode` does, encoding by encoding.
+out_utf8 : (e : ℕ) → e < 4 → output_encoding e ≡ 0
+out_utf8 e small = let cases : (e ≡ 0) ⊎ (e ≡ 1) ⊎ (e ≡ 2) ⊎ (e ≡ 3) = omega in
+    elim cases [ | inl z ↦ rw z refl | inr r ↦ elim r [ | inl o ↦ rw o refl | inr r2 ↦ elim r2 [ | inl t ↦ rw t refl | inr h ↦ rw h refl ] ] ]
+
+out_same : (e : ℕ) → 4 ≤ e → output_encoding e ≡ e
+out_same e wide = rw (ne e 1 (λ h. absurd (omega (h, wide))), ne e 2 (λ h. absurd (omega (h, wide))), ne e 3 (λ h. absurd (omega (h, wide)))) refl
+
+stateless_piece : (e : ℕ) (cs text : List ℕ) (f : ℕ → List ℕ × Bool) → 4 ≤ e → ¬ (e ≡ 37)
+    → ((c : ℕ) → char_step e 0 c ≡ ((f c).0, (f c).1, 0))
+    → encode_piece (record { encoding = e; iso = 0 }) cs text true ≡ encode_with f cs
+stateless_piece e cs text f wide other each =
+    rw (above e 4 wide, stateless e 0 f each cs, ne e 37 other, append-nil (encode_with f cs).0) refl
+
+nothing : (cs : List ℕ) → encode_with (λ _. ([], false)) cs ≡ ([], false)
+nothing [] = refl
+nothing (c ∷ rest) = rw (nothing rest) refl
+
+enc_single : (e : ℕ) (cs text : List ℕ) → 5 ≤ e → e < 33 → (encode e cs text).0 ≡ encode_with (encode_single_char e) cs
+enc_single e cs text low high =
+    rw (out_same e (omega low), ne e 0 (λ h. absurd (omega (h, low))), ne e 4 (λ h. absurd (omega (h, low))), below e 33 high) refl
+
+enc_east : (e : ℕ) (cs text : List ℕ) → 33 ≤ e → ¬ (e ≡ 37) → e < 40 → (encode e cs text).0 ≡ encode_with (east_char e) cs
+enc_east e cs text low other high =
+    rw (out_same e (omega low), ne e 0 (λ h. absurd (omega (h, low))), ne e 4 (λ h. absurd (omega (h, low))), above e 33 low,
+        ne e 37 other, below e 40 high) refl
+
+enc_none : (e : ℕ) (cs text : List ℕ) → 40 ≤ e → (encode e cs text).0 ≡ ([], false)
+enc_none e cs text low =
+    rw (out_same e (omega low), ne e 0 (λ h. absurd (omega (h, low))), ne e 4 (λ h. absurd (omega (h, low))),
+        above e 33 (omega low), ne e 37 (λ h. absurd (omega (h, low))), above e 40 low) refl
+
+fresh_at : (e : ℕ) (cs text : List ℕ) → output_encoding e ≡ e
+    → encode_piece (record { encoding = output_encoding e; iso = 0 }) cs text true ≡ encode_piece (record { encoding = e; iso = 0 }) cs text true
+fresh_at e cs text same = ap (λ x. encode_piece (record { encoding = x; iso = 0 }) cs text true) same
+
+east_piece : (e : ℕ) (cs text : List ℕ) → 33 ≤ e → ¬ (e ≡ 37) → e < 40
+    → encode_piece (record { encoding = output_encoding e; iso = 0 }) cs text true ≡ (encode e cs text).0
+east_piece e cs text low other high =
+    fresh_at e cs text (out_same e (omega low))
+      ∙ stateless_piece e cs text (east_char e) (omega low) other (λ c. char_east e 0 c low other high)
+      ∙ sym (enc_east e cs text low other high)
+
+-- A text encoded in pieces from a fresh encoder, the last piece ended, gives what `encode` gives for the whole.
+pub encode_whole : (e : ℕ) (cs text : List ℕ)
+    → encode_piece (record { encoding = output_encoding e; iso = 0 }) cs text true ≡ (encode e cs text).0
+encode_whole e cs text =
+    let cases : (e < 4) ⊎ (e ≡ 4) ⊎ ((5 ≤ e) × (e < 33)) ⊎ ((33 ≤ e) × (e < 37)) ⊎ (e ≡ 37) ⊎ ((38 ≤ e) × (e < 40)) ⊎ (40 ≤ e) = omega in
+    elim cases [
+      | inl small ↦ rw (out_utf8 e small) refl
+      | inr c1 ↦ elim c1 [
+        | inl four ↦ rw four (stateless_piece 4 cs text encode_user_defined_char omega (λ h. absurd (omega h)) (λ c. char_user 4 0 c refl))
+        | inr c2 ↦ elim c2 [
+          | inl single ↦
+            fresh_at e cs text (out_same e (omega single.0))
+              ∙ stateless_piece e cs text (encode_single_char e) (omega single.0) (λ h. absurd (omega (h, single.1)))
+                (λ c. char_single e 0 c (omega single.0) (λ h. absurd (omega (h, single.0))) single.1)
+              ∙ sym (enc_single e cs text single.0 single.1)
+          | inr c3 ↦ elim c3 [
+            | inl east ↦ east_piece e cs text east.0 (λ h. absurd (omega (h, east.1))) (omega east.1)
+            | inr c4 ↦ elim c4 [
+              | inl iso ↦ rw iso (iso_steps 0 cs)
+              | inr c5 ↦ elim c5 [
+                | inl east ↦ east_piece e cs text (omega east.0) (λ h. absurd (omega (h, east.0))) east.1
+                | inr none ↦
+                  fresh_at e cs text (out_same e (omega none))
+                    ∙ stateless_piece e cs text (λ _. ([], false)) (omega none) (λ h. absurd (omega (h, none)))
+                      (λ c. char_none e 0 c none)
+                    ∙ nothing cs ∙ sym (enc_none e cs text none)
+              ]
+            ]
+          ]
+        ]
+      ]
+    ]

@@ -1,0 +1,111 @@
+-- Copyright 2026 The encoding_rs-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The goals of the encoder that takes its text in pieces, which the default tactic leaves.
+from RattleGenerated.Prelude use ThisTarget
+mod Stream ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use None, Some, inl, inr
+from Rattle.encoding_rs.crate.needs use
+    impl-Encoder-encode_from_utf8_to_vec-loop-c-init-goal, impl-Encoder-encode_from_utf8_to_vec-loop-c-preserved-goal,
+    impl-Encoder-write-returns-clause-out-goal, impl-Encoder-encode_from_utf8_to_vec-returns-clause-errors-goal
+from Rattle.encoding_rs.crate.proofs.Pieces use above, below, ne, char_lt4, char_user, char_single, char_iso, char_east, char_none
+from Rattle.core.specs.Text.Utf8 use AreScalars, IsFirst, Takes, encode_all
+from Rattle.core.specs.Lemmas.Text.Utf8 use took_first, took_none
+from Rattle.core.specs.Lemmas.Text.Characters use characters_back
+from Rattle.core.specs.Text.Characters use characters_of
+from Rattle.encoding_rs.specs use Writing, encode_piece, char_step, char_steps, east_char, encode_single_char, encode_user_defined_char, iso_char
+from native.Bool use ltb
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub impl-Encoder-encode_from_utf8_to_vec-loop-c-init {𝓁} : impl-Encoder-encode_from_utf8_to_vec-loop-c-init-goal {𝓁}
+impl-Encoder-encode_from_utf8_to_vec-loop-c-init known =
+    let good = known.chars.ensures.is_utf8 in
+    let same : characters_of known.args.src.now ≡ good.0 = ap characters_of good.2 ∙ characters_back good.0 good.1 in
+    let w = known.args.self.old in
+    let all = char_steps w.encoding w.iso in
+    let done : (left : List ℕ) × AreScalars left × (known.chars.result ≡ encode_all left)
+        × (w.encoding ≡ w.encoding)
+        × (known.args.dst.old ++ (all (characters_of known.args.src.now)).0 ≡ known.args.dst.old ++ (all left).0)
+        × ((all (characters_of known.args.src.now)).1 ≡ (false || (all left).1))
+        × ((all (characters_of known.args.src.now)).2 ≡ (all left).2) =
+      (good.0, good.1, known.chars.ensures.same ∙ good.2, refl,
+       ap (λ it. known.args.dst.old ++ (all it).0) same, ap (λ it. (all it).1) same, ap (λ it. (all it).2) same) in
+    done
+
+pub impl-Encoder-encode_from_utf8_to_vec-loop-c-preserved {𝓁} : impl-Encoder-encode_from_utf8_to_vec-loop-c-preserved-goal {𝓁}
+impl-Encoder-encode_from_utf8_to_vec-loop-c-preserved known =
+    let inv = known.loop-c.invariant in
+    let c = known.in-Some.field-0 in
+    let new = known.borrow-next.new in
+    let first : IsFirst known.loop-c.c-iterator c new =
+      subst (λ it. Takes IsFirst known.loop-c.c-iterator it new) known.in-Some.is known.next.ensures.value.lower in
+    let took = took_first inv.0 c new inv.1 (subst (λ it. IsFirst it c new) inv.2 first) in
+    let w = known.loop-c.self in
+    let w2 = known.borrow-write-2.new in
+    let dst = known.loop-c.dst in
+    let dst2 = known.borrow-write.new in
+    let it = char_step w.encoding w.iso c in
+    let rest = char_steps w.encoding it.2 took.0 in
+    let wrote : dst2 ≡ dst ++ it.0 = known.write-error.ensures.out in
+    let moved : w2 ≡ record w { iso = it.2 } = known.write-error.ensures.next in
+    let enc : w2.encoding ≡ w.encoding = ap (λ x. x.encoding) moved in
+    let iso : w2.iso ≡ it.2 = ap (λ x. x.iso) moved in
+    let later : char_steps w2.encoding w2.iso took.0 ≡ rest = subst (λ y. char_steps w2.encoding w2.iso took.0 ≡ char_steps y it.2 took.0) enc (ap (λ y. char_steps w2.encoding y took.0) iso) in
+    let split : char_steps w.encoding w.iso inv.0 ≡ (it.0 ++ rest.0, it.1 || rest.1, rest.2) = ap (char_steps w.encoding w.iso) took.3 in
+    let whole = char_steps known.args.self.old.encoding known.args.self.old.iso (characters_of known.args.src.now) in
+    let out : known.args.dst.old ++ whole.0 ≡ dst2 ++ (char_steps w2.encoding w2.iso took.0).0 =
+      inv.4 ∙ ap (λ t. dst ++ t.0) split ∙ sym (append_assoc dst it.0 rest.0) ∙ ap (λ t. t ++ rest.0) (sym wrote)
+        ∙ ap (λ t. dst2 ++ t.0) (sym later) in
+    let err : whole.1 ≡ (known.errors.result || (char_steps w2.encoding w2.iso took.0).1) =
+      grind (inv.5, ap (λ t. t.1) split, known.errors.is, known.write-error.ensures.error, ap (λ t. t.1) later) in
+    let state : whole.2 ≡ (char_steps w2.encoding w2.iso took.0).2 = inv.6 ∙ ap (λ t. t.2) split ∙ ap (λ t. t.2) (sym later) in
+    (took.0, took.1, took.2, enc ∙ inv.3, out, err, state)
+
+pub impl-Encoder-write-returns-clause-out {𝓁} : impl-Encoder-write-returns-clause-out-goal {𝓁}
+impl-Encoder-write-returns-clause-out known =
+    let e = known.fields_of-self.encoding in
+    let s = known.fields_of-self.iso in
+    let c = known.args.c in
+    let old = known.args.dst.old in
+    let back : char_step e s c ≡ char_step known.args.self.old.encoding known.args.self.old.iso c =
+      ap (λ w. char_step w.encoding w.iso c) (sym known.fields_of-self.is) in
+    let say = λ (t : List ℕ × Bool × ℕ) (same : char_step e s c ≡ t) (got : known.args.dst.new ≡ old ++ t.0).
+      got ∙ ap (λ u. old ++ u.0) (sym same ∙ back) in
+    elim known.if-e-lt4.branch [
+      | inl w1 ↦ say _ (char_lt4 e s c w1.if-e-lt4.is) (w1.end-dst ∙ sym (append-nil old))
+      | inr w1 ↦ elim w1.if-e-eq4.branch [
+        | inl w2 ↦ say _ (char_user e s c w2.if-e-eq4.is) w2.user_byte.ensures.out
+        | inr w2 ↦ elim w2.if-e-lt33.branch [
+          | inl w3 ↦ say _ (char_single e s c w1.if-e-lt4.is w2.if-e-eq4.is w3.if-e-lt33.is) w3.single_byte.ensures.out
+          | inr w3 ↦ elim w3.if-e-eq37.branch [
+            | inl w4 ↦ say _ (char_iso e s c w4.if-e-eq37.is) w4.iso_bytes-state.ensures.out
+            | inr w4 ↦ elim w4.if-e-lt40.branch [
+              | inl w5 ↦ say _ (char_east e s c w3.if-e-lt33.is w4.if-e-eq37.is w5.if-e-lt40.is) w5.east_bytes.ensures.out
+              | inr w5 ↦ say _ (char_none e s c w5.if-e-lt40.is) (w5.end-dst ∙ sym (append-nil old))
+            ]
+          ]
+        ]
+      ]
+    ]
+
+piece_errors : (w : Writing) (cs text : List ℕ) (last : Bool) → ltb w.encoding 4 ≡ false
+    → (encode_piece w cs text last).1 ≡ (char_steps w.encoding w.iso cs).1
+piece_errors w cs text last wide = rw wide refl
+
+pub impl-Encoder-encode_from_utf8_to_vec-returns-clause-errors {𝓁} : impl-Encoder-encode_from_utf8_to_vec-returns-clause-errors-goal {𝓁}
+impl-Encoder-encode_from_utf8_to_vec-returns-clause-errors known =
+    let inv = known.loop-c.invariant in
+    let new = known.borrow-next.new in
+    let took : Takes IsFirst known.loop-c.c-iterator None new =
+      subst (λ it. Takes IsFirst known.loop-c.c-iterator it new) known.in-None.is known.next.ensures.value.lower in
+    let empty : inv.0 ≡ [] = took_none inv.0 new inv.1 (subst (λ it. Takes IsFirst it None new) inv.2 took) in
+    let w = known.args.self.old in
+    let wide : 4 ≤ w.encoding = subst (λ x. 4 ≤ x) (ap (λ v. v.encoding) (sym known.fields_of-self.is)) known.if-encoding-lt4.is in
+    let a = piece_errors w (characters_of known.args.src.now) known.args.src.now known.args.last (above w.encoding 4 wide) in
+    let w2 = known.loop-c.self in
+    let c = ap (λ l. known.loop-c.errors || (char_steps w2.encoding w2.iso l).1) empty in
+    grind (a, inv.5, c)
