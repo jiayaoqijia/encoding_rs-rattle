@@ -78,6 +78,7 @@ fn main() {
         }
     };
     let (mut decoded, mut encoded, mut labels, mut failed) = (0u64, 0u64, 0u64, 0u64);
+    let mut streamed = 0u64;
     let mut start = 0;
     while start < data.len() {
         let mut end = start;
@@ -118,7 +119,22 @@ fn main() {
             } else if kind == b'N' {
                 decoded += 1;
                 let (text, errors) = encoding.decode_without_bom_handling(&input);
-                same(text.as_bytes(), &output) && errors == flag(&parts[4])
+                let whole = same(text.as_bytes(), &output) && errors == flag(&parts[4]);
+                // The same input in three pieces, through a decoder.
+                let mut decoder = encoding.new_decoder_without_bom_handling();
+                let mut pieced = String::new();
+                let mut pieced_errors = false;
+                let (a, b) = (input.len() / 3, 2 * input.len() / 3);
+                let pieces: [(&[u8], bool); 3] = [(&input[..a], false), (&input[a..b], false), (&input[b..], true)];
+                for (piece, last) in pieces {
+                    let (_, read, error) = decoder.decode_to_string(piece, &mut pieced, last);
+                    pieced_errors = pieced_errors || error;
+                    if read != piece.len() {
+                        pieced_errors = !errors;
+                    }
+                }
+                streamed += 1;
+                whole && same(pieced.as_bytes(), &output) && pieced_errors == errors
             } else {
                 encoded += 1;
                 let text = match String::from_utf8(input) {
@@ -129,7 +145,23 @@ fn main() {
                     }
                 };
                 let (bytes, used, errors) = encoding.encode(&text);
-                same(&bytes, &output) && same(used.name().as_bytes(), &parts[4]) && errors == flag(&parts[5])
+                let whole = same(&bytes, &output) && same(used.name().as_bytes(), &parts[4]) && errors == flag(&parts[5]);
+                // The same text in pieces cut at the start of each character from the middle on, through an encoder.
+                let mut encoder = encoding.new_encoder();
+                let mut pieced = Vec::new();
+                let mut pieced_errors = false;
+                let raw = text.as_bytes();
+                let mut cut = raw.len() / 2;
+                while cut < raw.len() && raw[cut] & 0xC0 == 0x80 {
+                    cut += 1;
+                }
+                let (head, tail) = text.split_at(cut);
+                let (_, _, error) = encoder.encode_from_utf8_to_vec(head, &mut pieced, false);
+                pieced_errors = pieced_errors || error;
+                let (_, _, error) = encoder.encode_from_utf8_to_vec(tail, &mut pieced, true);
+                pieced_errors = pieced_errors || error;
+                streamed += 1;
+                whole && same(&pieced, &output) && pieced_errors == errors && encoder.encoding().name() == used.name()
             }
         };
         if !good {
@@ -139,7 +171,7 @@ fn main() {
             }
         }
     }
-    println!("{} decodings, {} encodings, {} labels", decoded, encoded, labels);
+    println!("{} decodings, {} encodings, {} labels, {} also in pieces", decoded, encoded, labels, streamed);
     println!("{} differ from the Rust crate", failed);
     if failed > 0 {
         std::process::exit(1);

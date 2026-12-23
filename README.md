@@ -48,7 +48,10 @@
 > [!NOTE]
 > All 40 encodings are here: UTF-8, UTF-16LE, UTF-16BE, replacement, x-user-defined, the 28 single-byte encodings, and
 > Shift_JIS, EUC-JP, ISO-2022-JP, EUC-KR, GBK, gb18030 and Big5. The functions give a `String` or a `Vec<u8>`, not a
-> `Cow`, and there are no streaming decoders and encoders.
+> `Cow`. The `Decoder` and `Encoder` take their input in pieces, but each call reads all of its piece and lets the
+> output grow, so it never stops for a full buffer. They go byte by byte and character by character,
+> without the fast ways of `decode` and `encode`, so they are slower. A `Decoder` that looks for a byte order mark itself
+> (`new_decoder`) is missing.
 
 A web page, an e-mail or an old file says which encoding its bytes are in, by a label such as `latin1` or
 `Shift_JIS`. The [Encoding Standard](https://encoding.spec.whatwg.org) of WHATWG says which encoding each of 228 labels
@@ -90,6 +93,9 @@ let (text, _, errors) = sjis.decode(b"\x93\xfa\x96\x7b");          // "日本", 
   UTF-16, and for each bad pair, escape or four-byte sequence of the East Asian encodings, with an ASCII byte after a
   bad lead byte read again.
 - **Byte order marks**, as the crate's three ways of decoding treat them.
+- **Input in pieces**: a `Decoder` and an `Encoder` keep what a piece leaves unfinished, such as half of a UTF-8
+  sequence, a lead byte or the state of ISO-2022-JP, and the proof shows that any cut of an input into pieces gives
+  what the whole input gives.
 - **Encoding into any of them**, with `&#NNNN;` for a character that the encoding doesn't have, UTF-8 for UTF-16
   and replacement, and the escapes of ISO-2022-JP, as the standard says.
 - **Labels** with whitespace around them and ASCII letters in either case.
@@ -224,6 +230,13 @@ flowchart LR
 | `e.decode(bytes)` | The UTF-8 of `decode e bytes`, the encoding that it used, and its error flag |
 | `e.decode_with_bom_removal(bytes)`, `e.decode_without_bom_handling(bytes)` | The UTF-8 and the error flag of `decode_with_bom_removal` and `decode_without_bom` |
 | `e.encode(text)` | The bytes of `encode e` of the text's characters, the encoding, and the error flag |
+| `d.decode_to_string(src, dst, last)` | Appends the UTF-8 of `piece` of the decoder's state and `src`, with the end if `last`; the new state is that of `steps` |
+| `w.encode_from_utf8_to_vec(src, dst, last)` | Appends `encode_piece` of the encoder's state and `src`; the new state is `encode_next` |
+
+Two theorems tie the pieces to the whole, in [`encoding_rs/proofs/Pieces.antt`](encoding_rs/proofs/Pieces.antt).
+`in_pieces` says that the steps of `xs ++ ys` are the steps of `xs` and then of `ys` from where `xs` left the state,
+so a cut anywhere changes nothing. `whole` says that a fresh decoder given the whole input as its last piece gives
+`decode_without_bom`, and `encode_whole` says that a fresh encoder given a whole text gives `encode`.
 
 Each inner function has a contract too: each decoder and its step, the search of a table, the digits of a reference,
 the trimming and lowering of a label. Nothing panics, and every call ends.
@@ -279,7 +292,7 @@ Lines, without comments and blank ones:
 | | Code | Contracts and specification | Proofs |
 |:--|--:|--:|--:|
 | Tables, names and labels | 13,269 | 13,505 | 395 |
-| The rest | 1,490 | 599 | 2,698 |
+| The rest | 1,650 | 700 | 3,079 |
 
 The tables needed no proof by hand: the proof checker computes that each of the 3,584 characters of the single-byte
 encodings and the 87,588 entries of the five East Asian indexes is no surrogate, that each piece of an index in the code
@@ -308,6 +321,11 @@ definition, given those bytes one at a time, gives them back unchanged. A stretc
 too, and its proof shows that the byte-at-a-time decoder, run over the bytes of any list of characters, gives that list
 and no error, so that the code may skip the decoder there. When encoding, a run of ASCII bytes at the front of the text
 is the same number of characters, which the proof shows from the bytes of the first character that isn't ASCII.
+
+Decoding and encoding in pieces took about 360 lines of proof. The decoder and the encoder reuse the step functions
+of the whole decoders, so their contracts came with little help; the work is in `whole` and `encode_whole`, which
+show by cases on the encoding that one step at a time, from a fresh state, is what each whole decoder and encoder
+does.
 
 ## Design
 
@@ -358,15 +376,22 @@ copies that stretch, and runs the standard's algorithm only from the first byte 
 | `decode_with_bom_removal(self, &[u8]) -> (String, bool)` | Leaves out a byte order mark of this encoding |
 | `decode_without_bom_handling(self, &[u8]) -> (String, bool)` | Leaves a byte order mark as it is |
 | `encode(self, &str) -> (Vec<u8>, Encoding, bool)` | The bytes, the encoding, and whether a character was written as `&#NNNN;` |
+| `new_decoder_without_bom_handling(self) -> Decoder` | A decoder that takes its input in pieces, and keeps a byte order mark |
+| `Decoder::decode_to_string(&mut self, &[u8], &mut String, bool) -> (CoderResult, usize, bool)` | Decodes a piece, and the end if the last argument is true: the result, the bytes read, and whether there were errors |
+| `new_encoder(self) -> Encoder` | An encoder into `output_encoding`, which takes its text in pieces |
+| `Encoder::encode_from_utf8_to_vec(&mut self, &str, &mut Vec<u8>, bool) -> (CoderResult, usize, bool)` | Encodes a piece, and the end if the last argument is true |
 
 In the crate the constants are `&'static Encoding` and the results are `Cow`s, which borrow the input when nothing
-changes. Here an `Encoding` is a small value, and the results are always new.
+changes. Here an `Encoding` is a small value, and the results are always new. The crate's decoder and encoder write
+into a buffer of a fixed size and say `OutputFull` when it is full; here they read all of a piece, let the `String`
+or `Vec` grow, and always say `InputEmpty`.
 
 ### What is missing
 
-- The streaming `Decoder` and `Encoder`, and the functions without replacement, such as
+- `new_decoder` and `new_decoder_with_bom_removal`, which sniff a byte order mark in pieces, the decoders and
+  encoders into slices and UTF-16, and the functions without replacement, such as
   `decode_without_bom_handling_and_without_replacement`.
-- `for_label_no_replacement`, `new_decoder`, `is_single_byte`, `is_ascii_compatible`, the module `mem`, and the
+- `for_label_no_replacement`, `is_single_byte`, `is_ascii_compatible`, the module `mem`, and the
   crate's features `serde`, `simd-accel` and `fast-*`.
 - Other systems than x86-64 Linux.
 
@@ -419,10 +444,12 @@ and cut off. It encodes every character below U+3000, every 97th above it, every
 Plane for the East Asian encodings, and random texts, 20,000 or 100,000 for an East Asian encoding, made mostly of the
 characters that the encoding has, and others that it doesn't have. It looks up each of the crate's 228 labels as it
 is, in capitals, and 20 times with whitespace, random case and sometimes a byte changed, and 20,000 random short
-labels. All 12,901,680 results are those of the Rust crate 0.8.44. The [quickstart](#quickstart) has the commands.
+labels. All 12,901,680 results are those of the Rust crate 0.8.44. Each input decoded without handling a byte order
+mark is decoded once more in three pieces by a `Decoder`, and each text once more in two pieces by an `Encoder`, and
+those results are the same too. The [quickstart](#quickstart) has the commands.
 
 <details>
-<summary><b>Forty-three planted bugs that count, and the build refused each of them</b></summary>
+<summary><b>Fifty-one planted bugs that count, and the build refused each of them</b></summary>
 
 A contract can be proved and still say too little. As a check on that, these bugs were planted one at a time:
 
@@ -471,6 +498,14 @@ A contract can be proved and still say too little. As a check on that, these bug
 | gb18030 writes the third of four bytes one too low | `gb_bytes` | an open goal: its contract's `out` |
 | Big5 takes the first pointer for every character | `big5_bytes` | an open goal: its contract's `out` and `error` |
 | ISO-2022-JP ends in Roman without the escape back | `encode_iso2022` | an open goal: `result.0 ≡ (specs.encode_iso 0 (characters_of text.now)).0` |
+| The decoder reads UTF-16LE units the other way | `Decoder::step` | an open goal: `dst.new ≡ dst.old ++ encode_all (specs.step self.old b).0` |
+| The decoder of replacement gives U+FFFD for every byte | `Decoder::step` | an open goal: `self.new ≡ (specs.step self.old b).2` |
+| The decoder forgets a UTF-8 sequence cut off at the end | `Decoder::stop` | an open goal: `dst.new ≡ dst.old ++ encode_all (specs.stop self.now).0` |
+| The decoder keeps the first byte of a UTF-16 unit after the unit | `Decoder::step` | an open goal: `self.new ≡ (specs.step self.old b).2` |
+| The last piece is decoded without its end | `decode_to_string` | an open goal: its contract's `out` |
+| The encoder of ISO-2022-JP ends without the escape back | `encode_from_utf8_to_vec` | an open goal: its contract's `out` |
+| The encoder keeps its ISO-2022-JP state after the last piece | `encode_from_utf8_to_vec` | an open goal: `self.new ≡ specs.encode_next self.old (characters_of src.now) last` |
+| An encoder into UTF-8 writes nothing | `encode_from_utf8_to_vec` | an open goal: its contract's `out` |
 
 Thirteen more were refused, but they aren't counted, since the refusal shows no value or goal that the bug makes false:
 a single-byte decoder that sets no error flag for a byte with no character, x-user-defined encoding U+F700 to U+F77F,

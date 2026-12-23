@@ -25,6 +25,7 @@ ghost { from Rattle.core.specs.Text.Utf8 use IsUtf8 };
 ghost { from Rattle.encoding_rs.specs.Data use big5_index, euc_kr_index, gb18030_index, jis0208_index, jis0212_index, katakana_index };
 ghost { from Rattle.encoding_rs.specs.Data use rev_euc_kr_blocks, rev_euc_kr_heads, rev_gb18030_blocks, rev_gb18030_heads, rev_big5_blocks, rev_big5_heads, rev_jis0208_blocks, rev_jis0208_heads, rev_sjis_blocks, rev_sjis_heads };
 
+use core::marker::Model;
 use core::simd::prelude::*;
 use tables::{
     BIG5_INDEX_0, BIG5_INDEX_1, BIG5_INDEX_2, EUC_KR_INDEX_0, EUC_KR_INDEX_1, EUC_KR_INDEX_2, GB18030_INDEX_0,
@@ -1772,6 +1773,228 @@ fn label_id(label: &[u8]) -> Option<u8>
     None
 }
 
+// ---- Decoding in pieces
+
+/// What a call that decodes a piece did with it. This port reads all of each piece and lets the output grow as it
+/// needs, so the result is always `InputEmpty`.
+#[derive(Clone, Copy)]
+pub enum CoderResult {
+    /// All of the input was read.
+    InputEmpty,
+    /// The output was full. This port never gives it.
+    OutputFull,
+}
+
+/// A decoder that takes its input in pieces. The pieces of a text decode as the whole text does: see
+/// `decode_to_string`.
+#[derive(Drop)]
+pub struct Decoder {
+    encoding: u8,
+    utf8: (u32, u32, u32, u32, u32),
+    odd: bool,
+    first: u8,
+    lead: Option<u32>,
+    east: State,
+    seen: bool,
+    ghost valid: { specs.Valid utf8 },
+    ghost surrogate: { (s : ℕ) → lead ≡ Some s → 0xD800 ≤ s × s ≤ 0xDBFF },
+}
+
+impl Model for Decoder {
+    ghost Value = { specs.Pending };
+    ghost Decoder = {
+        λ encoding utf8 odd first lead east seen.
+          record { encoding = encoding; utf8 = utf8; odd = odd; first = first; lead = lead; east = east; seen = seen }
+    };
+}
+
+impl Decoder {
+    /// The encoding that this decoder reads.
+    pub fn encoding(&self) -> Encoding
+        ensures { result.id ≡ self.now.encoding }
+    {
+        Encoding { id: self.encoding }
+    }
+
+    /// Decodes a piece of the input into `dst`, and then the end of the input if `last` is true. It gives what it
+    /// did, how many bytes it read, which is all of them, and whether it replaced an error by U+FFFD.
+    pub fn decode_to_string(&mut self, src: &[u8], dst: &mut String, last: bool) -> (CoderResult, usize, bool)
+        ensures out { dst.new ≡ dst.old ++ encode_all (specs.piece self.old src.now last).0 }
+        ensures errors { result.2 ≡ (specs.piece self.old src.now last).1 }
+        ensures next { self.new ≡ (specs.steps self.old src.now).2 }
+        ensures read { result.1 ≡ length src.now }
+        ensures done { result.0 ≡ types.InputEmpty }
+    {
+        let mut errors = false;
+        for &b in src {
+            if self.step(b, dst) {
+                errors = true;
+            }
+        }
+        if last {
+            if self.stop(dst) {
+                errors = true;
+            }
+        }
+        (CoderResult::InputEmpty, src.len(), errors)
+    }
+
+    /// One byte.
+    fn step(&mut self, b: u8, dst: &mut String) -> bool
+        ensures out { dst.new ≡ dst.old ++ encode_all (specs.step self.old b).0 }
+        ensures error { result ≡ (specs.step self.old b).1 }
+        ensures next { self.new ≡ (specs.step self.old b).2 }
+    {
+        let e = self.encoding;
+        if e == 0 {
+            let (state, error) = utf8_step(self.utf8, b, dst);
+            self.utf8 = state;
+            error
+        } else if e == 1 || e == 2 {
+            if self.odd {
+                let unit = if e == 2 { self.first as u32 * 256 + b as u32 } else { b as u32 * 256 + self.first as u32 };
+                let (lead, error) = match self.lead {
+                    None => utf16_unit(unit, dst),
+                    Some(s) => utf16_after(s, unit, dst),
+                };
+                self.odd = false;
+                self.lead = lead;
+                error
+            } else {
+                self.odd = true;
+                self.first = b;
+                false
+            }
+        } else if e == 3 {
+            if self.seen {
+                false
+            } else {
+                dst.push('\u{FFFD}');
+                self.seen = true;
+                true
+            }
+        } else if e == 4 {
+            user_char(b, dst);
+            false
+        } else if e < 33 {
+            single_char(e, b, dst)
+        } else if e < 40 {
+            let (state, error) = east_step(e, self.east, b, dst);
+            self.east = state;
+            error
+        } else {
+            false
+        }
+    }
+
+    /// The end of the input.
+    fn stop(&self, dst: &mut String) -> bool
+        ensures out { dst.new ≡ dst.old ++ encode_all (specs.stop self.now).0 }
+        ensures error { result ≡ (specs.stop self.now).1 }
+    {
+        let e = self.encoding;
+        if e == 0 {
+            if self.utf8.0 != 0 {
+                dst.push('\u{FFFD}');
+                return true;
+            }
+            false
+        } else if e == 1 || e == 2 {
+            if self.odd || self.lead.is_some() {
+                dst.push('\u{FFFD}');
+                return true;
+            }
+            false
+        } else if e < 33 {
+            false
+        } else if e < 40 {
+            east_end(e, self.east, dst)
+        } else {
+            false
+        }
+    }
+}
+
+/// An encoder that takes its text in pieces. The pieces of a text encode as the whole text does: see
+/// `encode_from_utf8_to_vec`.
+#[derive(Drop)]
+pub struct Encoder {
+    encoding: u8,
+    iso: u8,
+}
+
+impl Model for Encoder {
+    ghost Value = { specs.Writing };
+    ghost Encoder = { λ encoding iso. record { encoding = encoding; iso = iso } };
+}
+
+impl Encoder {
+    /// The encoding that this encoder writes.
+    pub fn encoding(&self) -> Encoding
+        ensures { result.id ≡ self.now.encoding }
+    {
+        Encoding { id: self.encoding }
+    }
+
+    /// Encodes a piece of the text onto `dst`, and then the end of the text if `last` is true. A character that the
+    /// encoding lacks is written as a decimal reference. It gives what it did, how many bytes of `src` it read,
+    /// which is all of them, and whether it wrote a reference.
+    pub fn encode_from_utf8_to_vec(&mut self, src: &str, dst: &mut Vec<u8>, last: bool) -> (CoderResult, usize, bool)
+        ensures out { dst.new ≡ dst.old ++ (specs.encode_piece self.old (characters_of src.now) src.now last).0 }
+        ensures errors { result.2 ≡ (specs.encode_piece self.old (characters_of src.now) src.now last).1 }
+        ensures next { self.new ≡ specs.encode_next self.old (characters_of src.now) last }
+        ensures read { result.1 ≡ length src.now }
+        ensures done { result.0 ≡ types.InputEmpty }
+    {
+        if self.encoding < 4 {
+            dst.extend_from_copies(src.as_bytes());
+            if last {
+                self.iso = 0;
+            }
+            return (CoderResult::InputEmpty, src.len(), false);
+        }
+        let mut errors = false;
+        for c in src.chars() {
+            let error = self.write(c as u32, dst);
+            errors = errors | error;
+        }
+        if last {
+            if self.encoding == 37 && self.iso != 0 {
+                dst.push(0x1B);
+                dst.push(0x28);
+                dst.push(0x42);
+            }
+            self.iso = 0;
+        }
+        (CoderResult::InputEmpty, src.len(), errors)
+    }
+
+    /// One character.
+    fn write(&mut self, c: u32, dst: &mut Vec<u8>) -> bool
+        requires { c < 0x110000 }
+        ensures out { dst.new ≡ dst.old ++ (specs.char_step self.old.encoding self.old.iso c).0 }
+        ensures error { result ≡ (specs.char_step self.old.encoding self.old.iso c).1 }
+        ensures next { self.new ≡ record self.old { iso = (specs.char_step self.old.encoding self.old.iso c).2 } }
+    {
+        let e = self.encoding;
+        if e < 4 {
+            false
+        } else if e == 4 {
+            user_byte(c, dst)
+        } else if e < 33 {
+            single_byte(e, c, dst)
+        } else if e == 37 {
+            let (state, error) = iso_bytes(self.iso, c, dst);
+            self.iso = state;
+            error
+        } else if e < 40 {
+            east_bytes(e, c, dst)
+        } else {
+            false
+        }
+    }
+}
+
 impl Encoding {
     /// The encoding that a label names, as the Encoding Standard has them, or `None`. Whitespace around the label
     /// and the case of ASCII letters don't matter. The labels of the East Asian encodings give `None` here.
@@ -1836,6 +2059,21 @@ impl Encoding {
     }
 
     /// Decodes the bytes, and leaves a byte order mark as it is.
+    /// A decoder of this encoding that takes its input in pieces, and keeps a byte order mark as U+FEFF.
+    pub fn new_decoder_without_bom_handling(self) -> Decoder
+        ensures { result ≡ specs.start self.id }
+    {
+        Decoder { encoding: self.id, utf8: (0, 0, 0x80, 0xBF, 0), odd: false, first: 0, lead: None, east: (0, 0, 0, 0), seen: false }
+    }
+
+    /// An encoder of this encoding's output encoding, which takes its text in pieces.
+    pub fn new_encoder(self) -> Encoder
+        ensures { result ≡ record { encoding = specs.output_encoding self.id; iso = 0 } }
+    {
+        let id = if self.id == 1 || self.id == 2 || self.id == 3 { 0 } else { self.id };
+        Encoder { encoding: id, iso: 0 }
+    }
+
     pub fn decode_without_bom_handling(self, bytes: &[u8]) -> (String, bool)
         ensures text { result.0 ≡ encode_all (specs.decode_without_bom self.id bytes.now).0 }
         ensures errors { result.1 ≡ (specs.decode_without_bom self.id bytes.now).1 }

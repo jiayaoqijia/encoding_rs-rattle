@@ -189,3 +189,25 @@ encode_iso2022 = record {
     × ((specs.encode_iso 0 (characters_of now.text.now)).1
         ≡ (now.errors || (specs.encode_iso now.state left).1));
 }
+
+abbrev pub impl-Decoder-decode_to_string : asked_for.impl-Decoder-decode_to_string-given
+impl-Decoder-decode_to_string = record {
+  loop-b = λ now.
+    (now.args.dst.old ++ encode_all (specs.steps now.args.self.old now.args.src.now).0
+        ≡ now.dst.old ++ encode_all (specs.steps now.self.old now.b-iterator).0)
+    × ((specs.steps now.args.self.old now.args.src.now).1 ≡ (now.errors || (specs.steps now.self.old now.b-iterator).1))
+    × ((specs.steps now.args.self.old now.args.src.now).2 ≡ (specs.steps now.self.old now.b-iterator).2);
+}
+
+abbrev pub impl-Encoder-encode_from_utf8_to_vec : asked_for.impl-Encoder-encode_from_utf8_to_vec-given
+impl-Encoder-encode_from_utf8_to_vec = record {
+  loop-c = λ now.
+    (left : List ℕ) × AreScalars left × (now.c-iterator ≡ encode_all left)
+    × (now.self.old.encoding ≡ now.args.self.old.encoding)
+    × (now.args.dst.old ++ (specs.char_steps now.args.self.old.encoding now.args.self.old.iso (characters_of now.src.now)).0
+        ≡ now.dst.old ++ (specs.char_steps now.self.old.encoding now.self.old.iso left).0)
+    × ((specs.char_steps now.args.self.old.encoding now.args.self.old.iso (characters_of now.src.now)).1
+        ≡ (now.errors || (specs.char_steps now.self.old.encoding now.self.old.iso left).1))
+    × ((specs.char_steps now.args.self.old.encoding now.args.self.old.iso (characters_of now.src.now)).2
+        ≡ (specs.char_steps now.self.old.encoding now.self.old.iso left).2);
+}

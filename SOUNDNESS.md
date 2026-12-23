@@ -19,6 +19,11 @@ every text.
 
 **`for_label` gives the definition's answer for every label**, and `name` and `output_encoding` too.
 
+**Decoding and encoding in pieces give what the whole gives.** `Decoder::decode_to_string` and
+`Encoder::encode_from_utf8_to_vec` follow the definition's steps from the state they keep, and
+[`encoding_rs/proofs/Pieces.antt`](encoding_rs/proofs/Pieces.antt) proves that any cut of an input into pieces
+gives the same steps, and that from a fresh state the whole input gives `decode_without_bom` and `encode`.
+
 **The tables of the code are those of the definition**, and have no surrogate. The East Asian indexes are kept in
 pieces in the code, and each piece is computed to be the definition's. That is computed in
 [`encoding_rs/proofs/Tables.antt`](encoding_rs/proofs/Tables.antt).
